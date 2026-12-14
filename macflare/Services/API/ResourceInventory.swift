@@ -38,6 +38,7 @@ private struct TaggedItem: Decodable {
     let name: String
     let type: String
     let zoneId: String?
+    let namespace: String?
     let workerId: String?
     let accessApplicationId: String?
     let tags: [String: String]
@@ -63,7 +64,8 @@ struct ResourceInventory: Sendable {
         do {
             let items: [TaggedItem] = try await pages("\(root)/tags/resources", cursorBased: true)
             for item in items {
-                let id = Resource.ID(type: item.type, raw: item.id, parent: item.workerId ?? item.accessApplicationId)
+                let parent = item.type == "ai_search_instance" ? item.namespace : item.workerId ?? item.accessApplicationId
+                let id = Resource.ID(type: item.type, raw: item.id, parent: parent)
                 let zone = item.type == "zone" ? item.id : item.zoneId
                 rows[id] = Resource(id: id, name: item.name, zone: zone, tags: item.tags, tagOnly: true)
             }

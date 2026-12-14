@@ -225,6 +225,42 @@ struct D1InventoryTests {
 
 @MainActor
 struct ProductCatalogTests {
+    @Test func searchInstancesKeepNamespaceIdentityAndTags() async throws {
+        let inventory = ResourceInventory { path, _ in
+            switch path {
+            case "accounts/a/tags/resources":
+                return Data(#"""
+                {"success":true,"result":[
+                    {"type":"ai_search_instance","id":"shared","namespace":"blue","name":"shared","tags":{"env":"blue"}},
+                    {"type":"ai_search_instance","id":"shared","namespace":"red","name":"shared","tags":{"env":"red"}},
+                    {"type":"ai_search_instance","id":"ambiguous","name":"ambiguous","tags":{"env":"unknown"}},
+                    {"type":"ai_search_instance","id":"unique","name":"unique","tags":{"env":"only"}}
+                ],"result_info":{"count":4}}
+                """#.utf8)
+            case "accounts/a/ai-search/namespaces":
+                return Data(#"{"success":true,"result":[{"name":"blue"},{"name":"red"}]}"#.utf8)
+            case "accounts/a/ai-search/namespaces/blue/instances", "accounts/a/ai-search/namespaces/red/instances":
+                return Data(#"{"success":true,"result":[{"id":"shared"},{"id":"ambiguous"}]}"#.utf8)
+            case "accounts/a/ai-search/instances":
+                return Data(#"{"success":true,"result":[{"id":"shared"},{"id":"unique"}]}"#.utf8)
+            default: return Data(#"{"success":true,"result":[]}"#.utf8)
+            }
+        }
+        let result = try await inventory.expanded(account: "a", name: "Example")
+        let rows = result.resources.filter { $0.id.type == "ai_search_instance" }
+        #expect(rows.count == 6)
+        #expect(rows.filter(\.tagOnly).isEmpty)
+        let shared = rows.filter { $0.id.raw == "shared" }
+        #expect(shared.count == 3)
+        for namespace in ["red", "blue"] {
+            #expect(shared.first { $0.id.parent == namespace }?.tags == ["env": namespace])
+        }
+        #expect(shared.first { $0.id.parent == "default" }?.tags == [:])
+        #expect(rows.first { $0.id.raw == "unique" }?.tags == ["env": "only"])
+        #expect(rows.filter { $0.id.raw == "ambiguous" }.allSatisfy { $0.tags == nil })
+        #expect(result.issues == ["AI Search Instance: tag namespace unknown"])
+    }
+
     @Test func multipleServicesJoinTagsWithoutConfusingUnsupportedAndUntagged() async throws {
         let inventory = ResourceInventory { path, query in
             let args = Dictionary(uniqueKeysWithValues: query.map { ($0.name, $0.value ?? "") })

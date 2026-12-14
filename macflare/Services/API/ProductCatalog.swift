@@ -151,6 +151,7 @@ private struct ProductItem: Decodable, Sendable {
     let zone: String?
     let source: String?
     let internalID: String?
+    let namespace: String?
 
     init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: Field.self)
@@ -172,6 +173,7 @@ private struct ProductItem: Decodable, Sendable {
         zone = string(.zoneId)
         source = string(.applicationSource)
         internalID = string(.internalId)
+        namespace = string(.namespace)
     }
 }
 
@@ -274,7 +276,8 @@ struct ProductRequest: Sendable {
                 if type == "ai_gateway", let internalID = item.internalID, tagged.contains(.init(type: type, raw: internalID)) {
                     raw = internalID
                 }
-                let id = Resource.ID(type: type, raw: raw, parent: parent)
+                let owner = type == "ai_search_instance" ? parent ?? item.namespace ?? "default" : parent
+                let id = Resource.ID(type: type, raw: raw, parent: owner)
                 let name = item.label ?? item.id ?? raw
                 rows.append(Resource(id: id, name: prefix.map { "\($0) · \(name)" } ?? name, zone: zone ?? item.zone, tags: nil))
             }
@@ -413,17 +416,37 @@ extension ResourceInventory {
                     }
                     if row.id.type == "ai_search_namespace", row.name != "default", Self.safeSegment(row.name) {
                         let source = ProductSource("ai_search_instance", "ai-search/namespaces/\(row.name)/instances", .page)
-                        requests.append(ProductRequest(source: source, root: root, prefix: row.name))
+                        requests.append(ProductRequest(source: source, root: root, parent: row.id.raw, prefix: row.name))
                     }
                 }
             }
         }
+        Self.joinUnscopedSearchTags(&rows, failures: &failures)
         issues += failures.keys.sorted().map { key in
             let count = failures[key] ?? 0
             return count > 1 ? "\(key) (\(count) listings)" : key
         }
         try Task.checkCancellation()
         return InventorySnapshot(resources: rows.values.sorted(by: Resource.ordered), issues: issues, updated: Date())
+    }
+
+    /// Account-level tag rows can omit the namespace. Never guess across incomplete listings.
+    private static func joinUnscopedSearchTags(_ rows: inout [Resource.ID: Resource], failures: inout [String: Int]) {
+        let instances = rows.values.filter { $0.id.type == "ai_search_instance" }
+        let listed = Dictionary(grouping: instances.filter { !$0.tagOnly }, by: { $0.id.raw })
+        let complete = !failures.keys.contains { $0.hasPrefix("AI Search Instance:") || $0.hasPrefix("AI Search Namespace:") }
+        for tag in instances where tag.tagOnly && tag.id.parent == nil {
+            guard let matches = listed[tag.id.raw] else { continue }
+            rows.removeValue(forKey: tag.id)
+            if complete, matches.count == 1, let match = matches.first, match.tags?.isEmpty == true {
+                rows[match.id]?.tags = tag.tags
+            } else {
+                for match in matches where match.tags?.isEmpty == true {
+                    rows[match.id]?.tags = nil
+                }
+                failures["AI Search Instance: tag namespace unknown", default: 0] += 1
+            }
+        }
     }
 
     private static func safeSegment(_ id: String) -> Bool {
