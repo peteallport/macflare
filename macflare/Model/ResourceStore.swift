@@ -1,0 +1,68 @@
+//
+//  ResourceStore.swift
+//  macflare
+//
+//  Created by Peter C. Allport on 12/13/26.
+//
+
+import Foundation
+import Observation
+
+/// Scoped to the signed-in window. Dropping the workspace discards its cache.
+@Observable
+@MainActor
+final class ResourceStore {
+    private(set) var snapshot: InventorySnapshot?
+    private(set) var failure: String?
+    private(set) var refreshing = false
+    private(set) var retrySeconds = 300
+    @ObservationIgnored private var cache: [String: InventorySnapshot] = [:]
+    @ObservationIgnored private var request = UUID()
+    @ObservationIgnored private var current: String?
+
+    func resources(for account: String) -> [Resource] {
+        current == account ? snapshot?.resources ?? [] : []
+    }
+
+    func retain(accounts: Set<String>) {
+        cache = cache.filter { accounts.contains($0.key) }
+        if let current, !accounts.contains(current) {
+            select(nil)
+        }
+    }
+
+    func select(_ account: String?) {
+        guard current != account else { return }
+        request = UUID()
+        current = account
+        snapshot = account.flatMap { cache[$0] }
+        failure = nil
+        refreshing = false
+        retrySeconds = 300
+    }
+
+    func refresh(_ load: (String) async throws -> InventorySnapshot) async {
+        guard let account = current, !Task.isCancelled else { return }
+        let id = UUID()
+        request = id
+        refreshing = true
+        defer { if request == id { refreshing = false } }
+        do {
+            let result = try await load(account)
+            guard request == id, !Task.isCancelled else { return }
+            cache[account] = result
+            snapshot = result
+            failure = nil
+            retrySeconds = result.issues.isEmpty ? 300 : min(retrySeconds * 2, 3600)
+        } catch {
+            guard request == id, !Task.isCancelled, !(error is CancellationError) else { return }
+            retrySeconds = min(retrySeconds * 2, 3600)
+            switch error {
+            case URLError.notConnectedToInternet: failure = "Offline"
+            case CloudflareAPIError.httpStatus(429): failure = "Rate limit reached"
+            case CloudflareAPIError.httpStatus(let status): failure = "Refresh failed (HTTP \(status))"
+            default: failure = "Refresh failed"
+            }
+        }
+    }
+}

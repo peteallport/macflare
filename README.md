@@ -30,6 +30,22 @@ The script builds Debug, launches the app, and checks that its process remains r
 
 Use short-lived feature branches and pull requests into `main`; there is no separate integration branch. See [quality and public-content policy](CONTRIBUTING.md#quality-and-public-content-policy).
 
+## Cloudflare sign-in
+
+[Configure Cloudflare sign-in](Docs/authentication.md) to load accounts and use the read-only workspace. Macflare uses PKCE. Provisioned builds save sessions in Keychain. Ad hoc builds keep them in memory until you quit.
+
+## Resource Workspace
+
+Choose an account and optionally a domain in the toolbar. The sidebar shows all known resources, tag status and clickable key counts for the account. Filter by name (⌘F), type, key, value or an exact pair such as `env=prod`. Grouping shows a resource under each of its keys. The footer counts distinct matches. Select a row and press ⌥⌘I for its ID and tags.
+
+Macflare joins [Resource Tagging](https://developers.cloudflare.com/resource-tagging/) with read-only lists of zones, DNS records, Workers, D1 databases, Durable Object namespaces, Access applications and Access service tokens. Other types appear only through tags. **Partial Coverage** explains unavailable sources. A missing tag permission leaves tag status unknown. An empty list cannot establish that the account has no resources.
+
+For D1, Macflare requests database UUIDs and names only. Within each account it matches the UUID to the tag resource ID, even after a rename. A database without a matching row appears as untagged only after the tag cursor ends successfully. Incomplete reads leave tag status unknown or the previous snapshot stale. **Tag Listing Only** marks entries without a matching inventory row.
+
+Each window keeps snapshots in memory by account until sign-out or window closure. The last selected domain ID persists per account. Macflare refreshes on account selection, foreground activation and ⌘R. While open it normally refreshes every five minutes, doubling the delay up to an hour for failures or partial responses. Offline or server failures leave the previous result marked stale.
+
+See [resource read scopes](Docs/authentication.md#resource-read-scopes) to configure access. A Debug fixture supports offline browsing.
+
 ## ❤️ Support macflare
 
 - App Store distribution is planned.

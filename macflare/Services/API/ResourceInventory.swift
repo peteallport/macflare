@@ -1,0 +1,179 @@
+//
+//  ResourceInventory.swift
+//  macflare
+//
+//  Created by Peter C. Allport on 12/13/26.
+//
+
+import Foundation
+
+struct InventorySnapshot: Sendable {
+    let resources: [Resource]
+    let issues: [String]
+    let updated: Date
+}
+
+private struct Page<Item: Decodable>: Decodable {
+    struct Metadata: Decodable {
+        let count: Int?
+        let page: Int?
+        let totalCount: Int?
+        let totalPages: Int?
+        let cursor: String?
+    }
+
+    let success: Bool
+    let result: [Item]
+    let resultInfo: Metadata?
+}
+
+private struct ListedItem: Decodable {
+    let id: String?
+    let uuid: String?
+    let name: String
+}
+
+private struct TaggedItem: Decodable {
+    let id: String
+    let name: String
+    let type: String
+    let zoneId: String?
+    let tags: [String: String]
+}
+
+/// The entire result belongs to one account. No page is published independently.
+struct ResourceInventory: Sendable {
+    let read: @MainActor @Sendable (String, [URLQueryItem]) async throws -> Data
+
+    private static let sources = [
+        ("worker", "workers/workers"),
+        ("d1_database", "d1/database"),
+        ("durable_object_namespace", "workers/durable_objects/namespaces"),
+        ("access_application", "access/apps"),
+        ("access_service_token", "access/service_tokens"),
+    ]
+
+    func load(account: String) async throws -> InventorySnapshot {
+        let root = "accounts/\(account)"
+        var issues: [String] = []
+        var rows: [Resource.ID: Resource] = [:]
+        var tagsAvailable = true
+        do {
+            let items: [TaggedItem] = try await pages("\(root)/tags/resources", cursorBased: true)
+            for item in items {
+                let id = Resource.ID(type: item.type, raw: item.id)
+                let zone = item.type == "zone" ? item.id : item.zoneId
+                rows[id] = Resource(id: id, name: item.name, zone: zone, tags: item.tags, tagOnly: true)
+            }
+        } catch {
+            issues.append(try issue("Tags", error))
+            tagsAvailable = false
+        }
+
+        func include(_ type: String, _ path: String, zone: String? = nil) async throws -> [Resource]? {
+            do {
+                var query: [URLQueryItem] = []
+                if type == "zone" { query.append(URLQueryItem(name: "account.id", value: account)) }
+                if type == "d1_database" { query.append(URLQueryItem(name: "fields", value: "uuid,name")) }
+                let items: [ListedItem] = try await pages(path, query: query)
+                let listing = try items.map { item in
+                    guard let raw = type == "d1_database" ? item.uuid : item.id, !raw.isEmpty else {
+                        throw CloudflareAPIError.invalidResponse
+                    }
+                    let id = Resource.ID(type: type, raw: raw)
+                    return Resource(id: id, name: item.name, zone: type == "zone" ? raw : zone,
+                                    tags: tagsAvailable ? rows[id]?.tags ?? [:] : nil)
+                }
+                for row in listing { rows[row.id] = row }
+                return listing
+            } catch {
+                let message = try issue(Resource.title(type), error)
+                if !issues.contains(message) { issues.append(message) }
+                return nil
+            }
+        }
+
+        let zones = try await include("zone", "zones")
+        for (type, path) in Self.sources {
+            _ = try await include(type, "\(root)/\(path)")
+        }
+        var seen = Set<String>()
+        for zone in zones ?? [] where seen.insert(zone.id.raw).inserted {
+            _ = try await include("dns_record", "zones/\(zone.id.raw)/dns_records", zone: zone.id.raw)
+        }
+        if zones == nil {
+            issues.append("DNS Record: zone list unavailable")
+        }
+        try Task.checkCancellation()
+        let sorted = rows.values.sorted {
+            let comparison = $0.name.localizedStandardCompare($1.name)
+            if comparison == .orderedSame {
+                return ($0.id.type, $0.id.raw) < ($1.id.type, $1.id.raw)
+            }
+            return comparison == .orderedAscending
+        }
+        return InventorySnapshot(resources: sorted, issues: issues, updated: Date())
+    }
+
+    private func issue(_ source: String, _ error: Error) throws -> String {
+        try Task.checkCancellation()
+        switch error {
+        case CloudflareAPIError.forbidden: return "\(source): access denied"
+        case CloudflareAPIError.httpStatus(404): return "\(source): unavailable"
+        case CloudflareAPIError.invalidResponse, is DecodingError: return "\(source): invalid response"
+        default: throw error
+        }
+    }
+
+    private func pages<Item: Decodable>(
+        _ path: String, query: [URLQueryItem] = [], cursorBased: Bool = false
+    ) async throws -> [Item] {
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        var items: [Item] = []
+        var seen = Set<String>()
+        var cursor: String?
+        var total: Int?
+        var pageCount: Int?
+        for number in 1 ... 1000 {
+            try Task.checkCancellation()
+            var parameters = query
+            if let cursor {
+                parameters.append(URLQueryItem(name: "cursor", value: cursor))
+            } else if !cursorBased {
+                parameters.append(URLQueryItem(name: "page", value: String(number)))
+                parameters.append(URLQueryItem(name: "per_page", value: "50"))
+            }
+            let data = try await read(path, parameters)
+            try Task.checkCancellation()
+            let page = try decoder.decode(Page<Item>.self, from: data)
+            guard page.success else { throw CloudflareAPIError.invalidResponse }
+            let info = page.resultInfo
+            items += page.result
+            if cursorBased {
+                // A missing page envelope cannot establish absence of tags.
+                guard let info, info.cursor != nil || info.count != nil,
+                      info.count == nil || info.count == page.result.count else {
+                    throw CloudflareAPIError.invalidResponse
+                }
+                guard let next = info.cursor, !next.isEmpty else { return items }
+                guard seen.insert(next).inserted else { throw CloudflareAPIError.invalidResponse }
+                cursor = next
+            } else {
+                guard info?.page == nil || info?.page == number else { throw CloudflareAPIError.invalidResponse }
+                total = info?.totalCount ?? total
+                pageCount = info?.totalPages ?? pageCount
+                if let total {
+                    guard total >= items.count else { throw CloudflareAPIError.invalidResponse }
+                    if items.count == total { return items }
+                } else if let count = pageCount {
+                    if number >= count { return items }
+                } else if page.result.count < 50 {
+                    return items
+                }
+                guard !page.result.isEmpty else { throw CloudflareAPIError.invalidResponse }
+            }
+        }
+        throw CloudflareAPIError.invalidResponse
+    }
+}

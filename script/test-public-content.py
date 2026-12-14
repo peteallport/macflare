@@ -13,11 +13,24 @@ hooks = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(hooks)
 
 secret = 'gh' + 'p_' + 'AbC123dEf456GhI789jKl012MnO345pQr678sT'
+synthetic_id = 'a3' * 16
 cases = [
     ('notes.txt', 'token=' + secret, 'github-pat'),
     ('notes.txt', 'token=' + secret + ' # gitleaks:allow', 'github-pat'),
     ('notes.txt', '/' + 'Users/private-person/project', 'local-home-path'),
     ('notes.txt', 'account_id=' + 'a1' * 16, 'private-account-id'),
+    ('Config/OAuthProduction.xcconfig', 'CLOUDFLARE_CLIENT_ID = ' + synthetic_id, 'oauth-client-id'),
+    ('Config/OAuthDevelopment.xcconfig', 'DEV_CLIENT_ID[config=Debug] = ' + synthetic_id, 'oauth-client-id'),
+    ('example.json', '{"client_id": "' + synthetic_id + '"}', 'oauth-client-id'),
+    ('example.plist', '<key>CloudflareClientID</key>\n<string>' + synthetic_id + '</string>', 'oauth-client-id'),
+    ('Config/Signing.local.xcconfig', '// local only', 'private-file'),
+    ('Config/Build.xcconfig', 'PRODUCT_BUNDLE_IDENTIFIER = org.example.personal', 'private-build-identity'),
+    ('Config/Build.xcconfig', 'DEVELOPMENT_TEAM[config=Debug] = SAMPLE', 'private-build-identity'),
+    ('Config/Build.xcconfig', 'APP_KEYCHAIN_SERVICE = org.example.personal', 'private-build-identity'),
+    ('App.entitlements', '<key>keychain-access-groups</key><array/>', 'private-keychain-entitlement'),
+    ('macflare/Store.swift', 'let service: String = "org.example.sample"', 'literal-keychain-identity'),
+    ('macflare/Store.swift', 'let query = [kSecAttrService as String: "sample"]', 'literal-keychain-identity'),
+    ('macflare/Store.swift', 'query[kSecAttrAccessGroup as String] = "sample"', 'literal-keychain-identity'),
     ('.env.production', 'NOT_A_SECRET=example', 'private-file'),
     ('captures/account.json', '{}', 'private-file'),
 ]
@@ -26,14 +39,16 @@ for name, content, rule in cases:
         test.stage(name, content)
         test.write(name, 'safe unstaged replacement')
         test.check_hook(rule, failure=True)
-        result = test.git('diff', '--cached')
-        assert content.encode() in result.stdout
+        assert test.git('show', ':' + name).stdout == content.encode()
         print('PASS private content blocked: ' + rule)
 with hooks.fixture() as test:
-    test.stage('README.md', 'Created by Peter C. Allport. client_id=public-client-id\n')
+    test.stage('README.md', 'Created by Peter C. Allport. client_id=<placeholder>\n')
+    test.stage('Config/Example.xcconfig', 'CLOUDFLARE_CLIENT_ID = $(LOCAL_CLIENT_ID)\nDEVELOPMENT_TEAM = $(LOCAL_TEAM)\n')
+    test.stage('Config/Development.example.xcconfig', 'DEVELOPMENT_TEAM = YOUR_TEAM_ID_HERE\n')
+    test.stage('macflare/Store.swift', 'let service = bundleID + ".session"\n')
     test.write('README.md', secret)
     test.check_hook('Public-content checks passed')
-    print('PASS only index content scanned; public attribution and client IDs allowed')
+    print('PASS only index content scanned and placeholders allowed')
 with hooks.fixture() as test:
     alternate = test.root / '.git/alternate-index'
     shutil.copyfile(test.root / '.git/index', alternate)
@@ -50,12 +65,14 @@ with hooks.fixture() as test:
     print('PASS scanner failure blocks commit')
 with hooks.fixture() as test:
     test.stage('notes.txt', secret)
+    test.stage('Config/Example.xcconfig', 'CLOUDFLARE_CLIENT_ID = ' + synthetic_id)
     test.git('-c', 'core.hooksPath=/dev/null', 'commit', '-qm', 'Synthetic historical fixture')
-    test.git('rm', 'notes.txt')
+    test.git('rm', 'notes.txt', 'Config/Example.xcconfig')
     test.git('-c', 'core.hooksPath=/dev/null', 'commit', '-qm', 'Remove synthetic fixture')
     result = subprocess.run(['bash', str(hooks.REPOSITORY / '.githooks/pre-push')],
                             cwd=test.root, env=test.env, capture_output=True)
     assert result.returncode != 0 and b'github-pat' in result.stdout
+    assert b'oauth-client-id' in result.stdout and synthetic_id.encode() not in result.stdout + result.stderr
     assert secret.encode() not in result.stdout + result.stderr
     print('PASS pre-push blocks removed historical credentials without printing them')
 with hooks.fixture() as test:
@@ -84,6 +101,7 @@ for name, content, rule in [
 with hooks.fixture() as test:
     safe = test.git('rev-parse', 'HEAD').stdout.decode().strip()
     test.git('switch', '-c', 'unsafe-fixture')
+    test.stage('macflare/Store.swift', 'let service = "org.example.sample"')
     test.stage('notes.txt', secret)
     test.git('-c', 'core.hooksPath=/dev/null', 'commit', '-qm', 'Synthetic other-branch fixture')
     unsafe = test.git('rev-parse', 'HEAD').stdout.decode().strip()
@@ -94,6 +112,7 @@ with hooks.fixture() as test:
     push = f'refs/heads/unsafe-fixture {unsafe} refs/heads/unsafe-fixture {"0" * 40}\n'.encode()
     blocked = subprocess.run(hook, cwd=test.root, env=test.env, input=push, capture_output=True)
     assert blocked.returncode != 0 and b'github-pat' in blocked.stdout
+    assert b'literal-keychain-identity' in blocked.stdout
     assert secret.encode() not in blocked.stdout + blocked.stderr
     deletion = f'(delete) {"0" * 40} refs/heads/unsafe-fixture {unsafe}\n'.encode()
     deleted = subprocess.run(hook, cwd=test.root, env=test.env, input=deletion, capture_output=True)
