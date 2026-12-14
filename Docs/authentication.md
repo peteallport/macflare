@@ -4,6 +4,8 @@ Use a [Cloudflare OAuth client](https://developers.cloudflare.com/fundamentals/o
 
 Set `CLOUDFLARE_CLIENT_ID` in a private, unshared Xcode scheme under **Run → Arguments → Environment Variables**. Keep the value out of source files, shared schemes, build settings, and app bundles. The app reads it at launch. Without it, sign-in is unavailable and Macflare skips session restoration.
 
+Launching from the Dock does not apply an Xcode scheme’s environment. For live verification, launch with the private environment configured.
+
 ## Session Storage
 
 Use a distinct bundle ID for each independently signed app. Macflare uses the signed application identifier as its private Data Protection Keychain group. Each OAuth registration has its own item, accessible only while this Mac is unlocked. Sign-out removes only the current item.
@@ -12,7 +14,7 @@ Ad hoc builds and builds without a matching application identifier keep tokens i
 
 ## Resource Read Scopes
 
-Set `CLOUDFLARE_RESOURCE_SCOPES` in the same launch environment to request a space-separated subset of the following scopes approved for your registration.
+Set `CLOUDFLARE_RESOURCE_SCOPES` in the same launch environment to request a space-separated list of read scopes approved for your registration. The [allowlist](../macflare/Services/OAuth/CloudflareOAuthConfig.swift) includes the following core examples. Confirm each identifier in your own client before including it. The catalog can show partial coverage when the required read is unavailable.
 
 | Scope | Coverage |
 | --- | --- |

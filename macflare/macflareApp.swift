@@ -12,21 +12,28 @@ import SwiftUI
 struct MacflareApp: App {
     @State private var authManager = CloudflareAuthManager()
 
+    #if DEBUG
+    @State private var settings = DebugSettings()
+    #endif
+
     var body: some Scene {
         WindowGroup {
             RootView()
                 .environment(authManager)
-                .background(Color.clear)
-                .task {
-                    // UI smoke tests inspect the signed-out screen without loading live credentials.
-                    #if DEBUG
-                    guard ProcessInfo.processInfo.environment["MACFLARE_UI_TESTING"] != "1" else { return }
-                    #endif
-                    // Hosted unit tests inject their own session dependencies.
-                    // Never restore the user's real credentials in the test host.
-                    guard ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil else { return }
-                    await authManager.restore()
+                #if DEBUG
+                .environment(settings)
+                .toolbar {
+                    ToolbarItem {
+                        SettingsLink {
+                            Label(settings.source.rawValue, systemImage: "gearshape")
+                                .labelStyle(.titleAndIcon)
+                        }
+                        .help("Data Source and Sidebar Sections")
+                        .disabled(authManager.state.isAuthenticating)
+                    }
                 }
+                #endif
+                .workspaceMaterial()
                 .frame(minWidth: 780, minHeight: 520)
         }
         .defaultSize(width: 1100, height: 700)
@@ -35,12 +42,35 @@ struct MacflareApp: App {
             ResourceCommands()
             #if DEBUG
             CommandMenu("Development") {
+                if let build = DevelopmentBuild() {
+                    Text("Branch: \(build.branch)")
+                    Text("Commit: \(build.revision)")
+                    Text("Worktree: \(build.worktree)")
+                    Text("Built: \(build.builtAt)")
+                    Divider()
+                }
                 Button("Refresh Cloudflare Session") {
                     Task { await authManager.loadAccounts(forceRefresh: true) }
                 }
-                .disabled(!authManager.state.isSignedIn || authManager.isLoadingAccounts)
+                .disabled(settings.source != .live || !authManager.state.isSignedIn || authManager.isLoadingAccounts)
             }
             #endif
+        }
+        #if DEBUG
+        Settings {
+            DebugSettingsView(settings: settings)
+                .disabled(authManager.state.isAuthenticating)
+        }
+        #endif
+    }
+}
+
+extension View {
+    @ViewBuilder func workspaceMaterial() -> some View {
+        if #available(macOS 15, *) {
+            containerBackground(.ultraThinMaterial, for: .window)
+        } else {
+            background(VisualEffectView().ignoresSafeArea())
         }
     }
 }

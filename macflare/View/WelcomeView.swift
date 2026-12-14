@@ -15,7 +15,8 @@ import Inject
 struct VisualEffectView: NSViewRepresentable {
     func makeNSView(context: Context) -> NSVisualEffectView {
         let effectView = NSVisualEffectView()
-        effectView.state = .active
+        effectView.material = .sidebar
+        effectView.blendingMode = .behindWindow
         return effectView
     }
 
@@ -107,7 +108,6 @@ struct WelcomeView: View {
         .padding()
         .frame(maxWidth: .infinity,
                maxHeight: .infinity)
-        .background(VisualEffectView().ignoresSafeArea())
 
 #if DEBUG
         .enableInjection()

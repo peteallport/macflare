@@ -38,6 +38,9 @@ private struct TaggedItem: Decodable {
     let name: String
     let type: String
     let zoneId: String?
+    let namespace: String?
+    let workerId: String?
+    let accessApplicationId: String?
     let tags: [String: String]
 }
 
@@ -61,7 +64,8 @@ struct ResourceInventory: Sendable {
         do {
             let items: [TaggedItem] = try await pages("\(root)/tags/resources", cursorBased: true)
             for item in items {
-                let id = Resource.ID(type: item.type, raw: item.id)
+                let parent = item.type == "ai_search_instance" ? item.namespace : item.workerId ?? item.accessApplicationId
+                let id = Resource.ID(type: item.type, raw: item.id, parent: parent)
                 let zone = item.type == "zone" ? item.id : item.zoneId
                 rows[id] = Resource(id: id, name: item.name, zone: zone, tags: item.tags, tagOnly: true)
             }
@@ -105,21 +109,18 @@ struct ResourceInventory: Sendable {
             issues.append("DNS Record: zone list unavailable")
         }
         try Task.checkCancellation()
-        let sorted = rows.values.sorted {
-            let comparison = $0.name.localizedStandardCompare($1.name)
-            if comparison == .orderedSame {
-                return ($0.id.type, $0.id.raw) < ($1.id.type, $1.id.raw)
-            }
-            return comparison == .orderedAscending
-        }
+        let sorted = rows.values.sorted(by: Resource.ordered)
         return InventorySnapshot(resources: sorted, issues: issues, updated: Date())
     }
 
     private func issue(_ source: String, _ error: Error) throws -> String {
         try Task.checkCancellation()
         switch error {
+        case CloudflareAPIError.planUnavailable: return "\(source): unavailable on this plan"
         case CloudflareAPIError.forbidden: return "\(source): access denied"
+        case CloudflareAPIError.httpStatus(429): throw error
         case CloudflareAPIError.httpStatus(404): return "\(source): unavailable"
+        case CloudflareAPIError.httpStatus(let code): return "\(source): HTTP \(code)"
         case CloudflareAPIError.invalidResponse, is DecodingError: return "\(source): invalid response"
         default: throw error
         }

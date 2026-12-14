@@ -24,6 +24,18 @@ final class ResourceStore {
         current == account ? snapshot?.resources ?? [] : []
     }
 
+    /// Show the first completed listings during a cold scan. Keep the last full
+    /// snapshot visible on subsequent refreshes, even if a product times out.
+    func preview(for account: String) -> @MainActor @Sendable (InventorySnapshot) -> Void {
+        let expected = request
+        return { [weak self] partial in
+            guard let self, !Task.isCancelled, refreshing, request == expected,
+                  current == account, snapshot == nil else { return }
+            snapshot = InventorySnapshot(resources: partial.resources,
+                                         issues: partial.issues + ["Extended inventory pending"], updated: partial.updated)
+        }
+    }
+
     func retain(accounts: Set<String>) {
         cache = cache.filter { accounts.contains($0.key) }
         if let current, !accounts.contains(current) {

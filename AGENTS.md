@@ -2,6 +2,10 @@
 
 Macflare is a native macOS prototype for Cloudflare power users. It implements PKCE sign-in, read-only account loading, session refresh and sign-out. See `Docs/authentication.md` for registered-client setup and the distinction between build checks and live authentication.
 
+## Launching Macflare
+
+Use `./script/build_and_run.sh --verify` from the active worktree for a signed Debug launch. Keep the same development signing identity across worktrees and use the single installed copy in `~/Applications`. Use `--build-only` for build checks. Keep signing overrides outside Git and supply OAuth settings at runtime only.
+
 ## Development baseline
 
 - Read `CONTRIBUTING.md` for toolchain, build/test commands, signing, and dependency updates.

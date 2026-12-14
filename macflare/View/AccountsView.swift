@@ -18,7 +18,7 @@ struct AccountsView: View {
             if let error = auth.accountError { Text(error).foregroundStyle(.secondary).padding() }
             if let account = auth.accounts.first(where: { $0.id == selected }) ?? auth.accounts.first {
                 ResourceWorkspace(account: account.id, store: store) { id in
-                    try await auth.makeAPIClient().inventory(account: id)
+                    try await auth.makeAPIClient().inventory(account: id, name: account.name, preview: store.preview(for: id))
                 }
                 .id(account.id)
                 .toolbar {

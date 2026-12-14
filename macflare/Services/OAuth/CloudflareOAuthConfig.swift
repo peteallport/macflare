@@ -28,6 +28,12 @@ struct CloudflareOAuthConfig: Sendable {
     static let resourceScopes = [
         "tag.read", "zone.read", "dns.read", "workers-scripts.read",
         "d1.read", "access-app.read", "access-service-token.read",
+        "workers-kv-storage.read", "workers-r2-storage.read", "workers-routes.read",
+        "queues.read", "pages.read", "workers-ai.read", "vectorize.read",
+        "cloudflare-images.read", "stream.read", "cloudflare-tunnel.read",
+        "load-balancers.read", "zone-settings.read", "account-rulesets.read",
+        "access-groups.read", "access-policies.read", "access-identity-providers.read",
+        "logs.read", "turnstile.read", "waiting-rooms.read", "hyperdrive.read",
     ]
 
     mutating func includeRegisteredReads(_ setting: String) {

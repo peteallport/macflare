@@ -21,10 +21,10 @@ struct OAuthTests {
 
         let config = CloudflareOAuthConfig.runtime(environment: [
             "CLOUDFLARE_CLIENT_ID": "  test-client  ",
-            "CLOUDFLARE_RESOURCE_SCOPES": "dns.read dns.write dns.read",
+            "CLOUDFLARE_RESOURCE_SCOPES": "dns.read dns.write dns.read queues.read invalid.read.write account-settings.read",
         ])
         #expect(config.clientID == "test-client")
-        #expect(config.scopes == ["account-settings.read", "offline_access", "dns.read"])
+        #expect(config.scopes == ["account-settings.read", "offline_access", "dns.read", "queues.read"])
     }
 
     @Test func selfManagedClientUsesCurrentScopesAndLoopbackRedirect() {

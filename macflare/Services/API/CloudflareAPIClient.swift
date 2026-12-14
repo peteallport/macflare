@@ -25,6 +25,7 @@ struct CloudflareAccount: Decodable, Identifiable, Hashable, Sendable {
 enum CloudflareAPIError: Error, LocalizedError, Equatable {
     case unauthorized
     case forbidden
+    case planUnavailable
     case httpStatus(Int)
     case invalidResponse
 
@@ -32,6 +33,7 @@ enum CloudflareAPIError: Error, LocalizedError, Equatable {
         switch self {
         case .unauthorized:
             return "Cloudflare rejected your session. Please sign in again."
+        case .planUnavailable: return "This product is unavailable on the current plan."
         case .forbidden:
             return "Cloudflare denied access to your accounts. Check the app's Account Settings Read (account-settings.read) permission and your account access, then retry."
         case .httpStatus(let status):
@@ -52,17 +54,21 @@ struct CloudflareAPIClient {
     var refreshToken: (@MainActor (String) async throws -> String)?
     var invalidateToken: (@MainActor (String) -> Void)?
 
+    private func accountsURL(page: Int) -> URL {
+        var components = URLComponents(url: baseURL.appendingPathComponent("accounts"), resolvingAgainstBaseURL: false)!
+        components.queryItems = [
+            URLQueryItem(name: "page", value: String(page)),
+            URLQueryItem(name: "per_page", value: "50"),
+        ]
+        return components.url!
+    }
+
     func loadAccounts() async throws -> [CloudflareAccount] {
         var accounts: [CloudflareAccount] = []
         var page = 1
         var expectedTotalCount: Int?
         while true {
-            var components = URLComponents(url: baseURL.appendingPathComponent("accounts"), resolvingAgainstBaseURL: false)!
-            components.queryItems = [
-                URLQueryItem(name: "page", value: String(page)),
-                URLQueryItem(name: "per_page", value: "50"),
-            ]
-            let data = try await get(components.url!)
+            let data = try await get(accountsURL(page: page))
             let response: AccountsResponse
             do {
                 response = try JSONDecoder().decode(AccountsResponse.self, from: data)
@@ -109,26 +115,34 @@ struct CloudflareAPIClient {
             }) == true
     }
 
-    func inventory(account: String) async throws -> InventorySnapshot {
-        try await ResourceInventory { path, query in
+    func inventory(account: String, name: String? = nil, preview: (@MainActor @Sendable (InventorySnapshot) -> Void)? = nil) async throws -> InventorySnapshot {
+        let inventory = ResourceInventory { path, query in
             var components = URLComponents(url: baseURL.appendingPathComponent(path), resolvingAgainstBaseURL: false)!
             components.queryItems = query.isEmpty ? nil : query
             guard let url = components.url else { throw CloudflareAPIError.invalidResponse }
-            return try await get(url)
-        }.load(account: account)
+            return try await get(url, resource: true)
+        }
+        if let name { return try await inventory.expanded(account: account, name: name, preview: preview) }
+        return try await inventory.load(account: account)
     }
 
-    private func get(_ url: URL) async throws -> Data {
+    private func get(_ url: URL, resource: Bool = false) async throws -> Data {
         var bearer = try await tokenProvider()
         for attempt in 0 ... 1 {
-            try Task.checkCancellation()
-            var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)
-            request.timeoutInterval = 30
-            request.setValue("Bearer \(bearer)", forHTTPHeaderField: "Authorization")
-            request.setValue("application/json", forHTTPHeaderField: "Accept")
-            let (data, response) = try await session.data(for: request)
-            guard let http = response as? HTTPURLResponse else { throw CloudflareAPIError.invalidResponse }
-            if http.statusCode == 401 || Self.isRejectedBearer(status: http.statusCode, data: data) {
+            do {
+                return try await read(url, bearer: bearer)
+            } catch CloudflareAPIError.unauthorized {
+                // A product API can return 401 for a missing grant. Only refresh or
+                // expire the session if the account endpoint rejects that same bearer.
+                if resource {
+                    do {
+                        _ = try await read(accountsURL(page: 1), bearer: bearer)
+                        throw CloudflareAPIError.forbidden
+                    } catch CloudflareAPIError.unauthorized {
+                        // Both endpoints rejected the credential.
+                    }
+                }
+                try Task.checkCancellation()
                 if attempt == 0, let refreshToken {
                     bearer = try await refreshToken(bearer)
                     continue
@@ -136,13 +150,37 @@ struct CloudflareAPIClient {
                 invalidateToken?(bearer)
                 throw CloudflareAPIError.unauthorized
             }
-            switch http.statusCode {
-            case 200 ..< 300: return data
-            case 403: throw CloudflareAPIError.forbidden
-            default: throw CloudflareAPIError.httpStatus(http.statusCode)
-            }
         }
         throw CloudflareAPIError.unauthorized
+    }
+
+    private func read(_ url: URL, bearer: String) async throws -> Data {
+        try Task.checkCancellation()
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)
+        request.timeoutInterval = 30
+        request.setValue("Bearer \(bearer)", forHTTPHeaderField: "Authorization")
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        let (data, response) = try await session.data(for: request)
+        try Task.checkCancellation()
+        guard let http = response as? HTTPURLResponse else { throw CloudflareAPIError.invalidResponse }
+        if http.statusCode == 401 || Self.isRejectedBearer(status: http.statusCode, data: data) {
+            throw CloudflareAPIError.unauthorized
+        }
+        if [400, 403].contains(http.statusCode) {
+            struct Denial: Decodable {
+                struct Reason: Decodable { let message: String }
+                let errors: [Reason]
+            }
+            if let body = try? JSONDecoder().decode(Denial.self, from: data),
+               body.errors.contains(where: { $0.message.hasPrefix("Plan level does not allow") || $0.message.hasPrefix("No quota has been allocated") }) {
+                throw CloudflareAPIError.planUnavailable
+            }
+        }
+        switch http.statusCode {
+        case 200 ..< 300: return data
+        case 403: throw CloudflareAPIError.forbidden
+        default: throw CloudflareAPIError.httpStatus(http.statusCode)
+        }
     }
 }
 
