@@ -42,7 +42,7 @@ jobs:
           fi
           /usr/bin/arch -x86_64 /usr/bin/true
       - name: Initialize Swift analysis
-        uses: github/codeql-action/init@6f2ac81f5cd81fe351a197ba0b00d91d03cd2aee # v4
+        uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
         with:
           languages: swift
           build-mode: manual
@@ -59,6 +59,6 @@ jobs:
             EXCLUDED_SOURCE_FILE_NAMES=Default.icon ASSETCATALOG_COMPILER_APPICON_NAME= \
             COMPILATION_CACHE_ENABLE_CACHING=NO SWIFT_ENABLE_COMPILE_CACHE=NO SWIFT_USE_INTEGRATED_DRIVER=NO
       - name: Analyze Swift
-        uses: github/codeql-action/analyze@6f2ac81f5cd81fe351a197ba0b00d91d03cd2aee # v4
+        uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
         with:
           category: /language:swift
