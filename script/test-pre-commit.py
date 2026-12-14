@@ -187,7 +187,8 @@ def project_cases():
             if conditional_only:
                 config['buildSettings']['PRODUCT_BUNDLE_IDENTIFIER[sdk=macosx*]'] = value
             with fixture() as test:
-                test.stage('Contributor.xcconfig', 'PRODUCT_BUNDLE_IDENTIFIER = org.contributor.private\n')
+                # Reach the project validation without triggering the earlier literal identity rule.
+                test.stage('Contributor.xcconfig', 'PRODUCT_BUNDLE_IDENTIFIER = $(LOCAL_BUNDLE_ID)\n')
                 test.stage(PROJECT, openstep(data))
                 test.write(PROJECT, VALID_PROJECT)
                 test.check_hook('must define a public bundle identifier inline', failure=True)

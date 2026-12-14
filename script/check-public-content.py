@@ -37,6 +37,11 @@ def main():
     rules = {
         'local-home-path': re.compile(rb'/(?:Users|home)/[A-Za-z0-9_.-]+/'),
         'private-account-id': re.compile(rb'(?i)(?:account[_-]?id|zone[_-]?id)[\s"\x27:=]+[a-f0-9]{32}\b'),
+        'oauth-client-id': re.compile(
+            rb'(?i)client[_-]?id(?:\[[^\r\n\]]+\])*'
+            rb'(?:["\x27]?\s*[:=]\s*["\x27]?|</key>\s*<string>)'
+            rb'[a-z0-9_-]{32}(?![a-z0-9_-])'
+        ),
         'private-key': re.compile(rb'-----BEGIN (?:RSA |EC |OPENSSH |DSA |ENCRYPTED )?PRIVATE KEY-----'),
     }
     entries = []
@@ -49,6 +54,9 @@ def main():
             findings.append((os.fsdecode(raw_path), 'unresolved-index'))
         elif mode != b'160000':
             entries.append((raw_path, oid))
+    # Enforce the current storage layout on the full index and each pushed tip.
+    # Older versions used a shared service. Continue scanning all history for secrets.
+    snapshots = set(entries)
     if history:
         # A file deleted or renamed later is still public in earlier commits.
         for commit in git('rev-list', *history_args).splitlines():
@@ -59,16 +67,32 @@ def main():
                 _, kind, oid = meta.split()
                 if kind == b'blob':
                     entries.append((raw_path, oid))
+                    if commit.decode() in revisions:
+                        snapshots.add((raw_path, oid))
     for raw_path, oid in sorted(set(entries)):
         name = os.fsdecode(raw_path)
         path = Path(name)
         lower = name.lower()
         if (path.suffix.lower() in {'.p12', '.pfx', '.mobileprovision', '.provisionprofile', '.key'}
+                or lower.endswith('.local.xcconfig')
                 or path.name.lower() in {'.env', 'development.xcconfig', 'buildserver.json', 'id_rsa', 'id_ed25519'}
                 or (path.name.startswith('.env.') and path.name not in {'.env.example', '.env.template'})
                 or re.search(r'(^|/)(?:private|captures|account-exports)/', lower)):
             findings.append((name, 'private-file'))
         data = git('cat-file', 'blob', oid.decode())
+        if lower.endswith('.xcconfig') and re.search(
+                rb'(?im)^[ \t]*(?:PRODUCT_BUNDLE_IDENTIFIER|DEVELOPMENT_TEAM(?![ \t]*=[ \t]*YOUR_TEAM_ID_HERE[ \t]*$)|'
+                rb'PROVISIONING_PROFILE(?:_SPECIFIER)?|'
+                rb'CODE_SIGN_IDENTITY|(?:\w+_)?KEYCHAIN_(?:SERVICE|ACCESS_GROUP))(?:\[[^\r\n\]]+\])*'
+                rb'[ \t]*=[ \t]*["\x27]?[a-z0-9]', data):
+            findings.append((name, 'private-build-identity'))
+        if lower.endswith(('.entitlements', '.plist')) and re.search(
+                rb'<key>\s*(?:keychain-access-groups|(?:com\.apple\.)?application-identifier)\s*</key>', data):
+            findings.append((name, 'private-keychain-entitlement'))
+        if lower.startswith('macflare/') and lower.endswith('.swift') and (raw_path, oid) in snapshots:
+            if re.search(rb'(?i)(?:\b(?:keychain)?service\s*(?::\s*String\s*)?[=:]|'
+                         rb'kSecAttr(?:Service|AccessGroup)(?:\s+as\s+String)?\s*\]?\s*[=:])\s*"[^"\\]', data):
+                findings.append((name, 'literal-keychain-identity'))
         for rule, pattern in rules.items():
             if pattern.search(data):
                 findings.append((name, rule))

@@ -68,6 +68,8 @@ fastlane/test_output
 
 # Personal development configuration
 macflare/Config/Development.xcconfig
+*.local.xcconfig
+*.provisionprofile
 
 # Xcode derived data
 DerivedData/
