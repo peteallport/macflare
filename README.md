@@ -2,7 +2,7 @@
 
 Power tools for Cloudflare natively on macOS. Coming very soon!
 
-Macflare is open source and currently in active development.
+Macflare is open source and currently in active development. [View the roadmap](https://github.com/users/peteallport/projects/6/views/3)
 
 ## 🚀 Getting started
 
