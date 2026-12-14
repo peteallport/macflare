@@ -1,5 +1,14 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
-<dict/>
+<dict>
+	<key>MacflareBranch</key>
+	<string>$(MACFLARE_BRANCH)</string>
+	<key>MacflareRevision</key>
+	<string>$(MACFLARE_REVISION)</string>
+	<key>MacflareWorktree</key>
+	<string>$(MACFLARE_WORKTREE)</string>
+	<key>MacflareBuiltAt</key>
+	<string>$(MACFLARE_BUILT_AT)</string>
+</dict>
 </plist>

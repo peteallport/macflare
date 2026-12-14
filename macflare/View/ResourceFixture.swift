@@ -11,10 +11,12 @@ import SwiftUI
 struct ResourceFixture: View {
     @State private var store = ResourceStore()
     var empty = false
+    var snapshot: InventorySnapshot?
 
     var body: some View {
-        ResourceWorkspace(account: "fixture", store: store) { _ in
-            InventorySnapshot(resources: empty ? [] : [
+        ResourceWorkspace(account: snapshot == nil ? "fixture" : "snapshot", store: store, frozen: snapshot != nil) { _ in
+            if let snapshot { return snapshot }
+            return InventorySnapshot(resources: empty ? [] : [
                 Resource(id: .init(type: "zone", raw: "example"), name: "example.test", zone: "example",
                          tags: ["env": "prod", "team": "platform"]),
                 Resource(id: .init(type: "worker", raw: "edge"), name: "edge-router", zone: nil,

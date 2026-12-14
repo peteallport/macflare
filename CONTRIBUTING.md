@@ -31,14 +31,15 @@ Clone the repository, then enable staged validation once per clone:
 git config core.hooksPath .githooks
 ```
 
-Open `macflare.xcodeproj`, choose the `macflare` scheme and **My Mac**, or build and launch from the repository root:
+Open `macflare.xcodeproj`, choose the `macflare` scheme and **My Mac**, or check the build without launching it with `./script/build_and_run.sh --build-only`. This uses ad hoc signing when no development identity is configured.
 
-```bash
-./script/build_and_run.sh --verify
-CONFIGURATION=Release ./script/build_and_run.sh --verify
-```
+### Development Launcher
 
-The script defaults to Debug and uses the ad-hoc entitlement copy described below. `--verify` checks that the launched process remains running; it does not execute tests or establish that login works.
+For a persistent Dock target, configure the same Apple Development team and development bundle ID across checkouts. Set `MACFLARE_DEVELOPMENT_TEAM` and `MACFLARE_BUNDLE_ID` in your local shell, or use a private `~/Library/Application Support/Macflare/Development/Signing.xcconfig` for Debug signing overrides. Keep OAuth configuration out of this file. Ensure Xcode has provisioned the development app before running the launcher.
+
+From the worktree you want to test, run `./script/build_and_run.sh --verify`. Debug verifies the signature and app identity before replacing `~/Applications/Macflare.app`. Pin this copy once. **Development** shows the branch, commit, worktree and build time. If startup fails, the installer restores the previous bundle. Release builds never replace the Dock app. Use `CONFIGURATION=Release ./script/build_and_run.sh --build-only` for a local Release check.
+
+The launch check verifies process startup only. To exercise replacement and rollback with two distinct signed Debug builds, run `python3 -B script/test-development-install.py FIRST.app SECOND.app`. It uses a temporary destination and simulates launch failure.
 
 For live access, follow the [authentication setup](Docs/authentication.md). Debug and Release builds share the same runtime configuration mechanism. Ad hoc builds use memory-only sessions. Test persistence with a provisioned app using a separate development bundle ID and your own registration.
 

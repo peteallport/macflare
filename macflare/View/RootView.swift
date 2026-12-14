@@ -13,12 +13,23 @@ import SwiftUI
 struct RootView: View {
     @Environment(CloudflareAuthManager.self) private var authManager
 
+    #if DEBUG
+    @Environment(DebugSettings.self) private var settings
+    #endif
+
     var body: some View {
         #if DEBUG
-        if ProcessInfo.processInfo.environment["MACFLARE_UI_TESTING"] == "1",
-           ProcessInfo.processInfo.arguments.contains("-ResourceFixture") {
+        switch settings.source {
+        case .fixture:
             ResourceFixture()
-        } else {
+        case .snapshot:
+            if let snapshot = settings.snapshot {
+                ResourceFixture(snapshot: snapshot)
+            } else {
+                ContentUnavailableView("Snapshot Unavailable", systemImage: "exclamationmark.triangle",
+                                       description: Text("Choose another data source in Settings."))
+            }
+        case .live:
             session
         }
         #else
@@ -31,11 +42,22 @@ struct RootView: View {
             AccountsView()
         } else {
             WelcomeView()
+                .task {
+                    #if DEBUG
+                    guard !settings.testing else { return }
+                    #endif
+                    guard ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil,
+                          !Task.isCancelled else { return }
+                    await authManager.restore()
+                }
         }
     }
 }
 
+#if DEBUG
 #Preview {
     RootView()
         .environment(CloudflareAuthManager())
+        .environment(DebugSettings())
 }
+#endif

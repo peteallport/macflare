@@ -451,12 +451,46 @@ struct CloudflareAuthManagerTests {
         #expect(await fixture.server.requests.count == 3)
     }
 
+    @Test func productDenialAfterSignInKeepsSessionAndContinuesInventory() async throws {
+        let denied = OAuthStubResponse(status: 403, body: #"{"success":false,"errors":[]}"#)
+        let empty = OAuthStubResponse(status: 200, body: #"{"success":true,"result":[]}"#)
+        let workers = OAuthStubResponse(status: 200, body: #"{"success":true,"result":[{"id":"w","name":"router"}]}"#)
+        let fixture = makeFixture(responses: [
+            .refreshed, .accounts, denied, empty, workers, .unauthorized, .accounts, empty, empty, empty,
+        ])
+        await fixture.manager.signIn()
+        let result = try await fixture.manager.makeAPIClient().inventory(account: "account-one")
+        #expect(result.issues == ["Tags: access denied", "D1 Database: access denied"])
+        #expect(result.resources.map(\.name) == ["router"])
+        #expect(result.resources.first?.tags == nil)
+        #expect(fixture.manager.state == .signedIn)
+        #expect(fixture.store.token != nil)
+        #expect(fixture.store.deleteCount == 0)
+        let requests = await fixture.server.requests
+        #expect(requests.filter { $0.url?.path == "/token" }.count == 1)
+        #expect(requests.filter { $0.url?.path == "/client/v4/accounts" }.count == 2)
+        #expect(requests.last?.url?.path.hasSuffix("/access/service_tokens") == true)
+    }
+
+    @Test func inventoryExpiresOnlyAfterAccountRejectionSurvivesRefresh() async {
+        let fixture = makeFixture(token: token(), responses: [
+            .accounts, .unauthorized, .unauthorized, .refreshed, .unauthorized, .unauthorized,
+        ])
+        await fixture.manager.restore()
+        await #expect(throws: CloudflareAPIError.unauthorized) {
+            try await fixture.manager.makeAPIClient().inventory(account: "account-one")
+        }
+        #expect(fixture.manager.state == .expired(OAuthError.sessionExpired.localizedDescription))
+        #expect(fixture.store.deleteCount == 1)
+        #expect(await fixture.server.requests.count == 6)
+    }
+
     @Test func inventoryRefreshesRejectedBearerAndKeepsDeniedTagsUnknown() async throws {
         let denied = OAuthStubResponse(status: 403, body: #"{"success":false,"errors":[]}"#)
         let empty = OAuthStubResponse(status: 200, body: #"{"success":true,"result":[]}"#)
         let workers = OAuthStubResponse(status: 200, body: #"{"success":true,"result":[{"id":"w","name":"router"}]}"#)
         let fixture = makeFixture(token: token(), responses: [
-            .accounts, .unauthorized, .refreshed, denied, empty, workers, empty, empty, empty, empty,
+            .accounts, .unauthorized, .unauthorized, .refreshed, denied, empty, workers, empty, empty, empty, empty,
         ])
         await fixture.manager.restore()
         let client = fixture.manager.makeAPIClient()

@@ -14,10 +14,10 @@ Macflare is open source and currently in active development. [View the roadmap](
 git clone https://github.com/peteallport/macflare.git
 cd macflare
 git config core.hooksPath .githooks
-./script/build_and_run.sh --verify
+./script/build_and_run.sh --build-only
 ```
 
-The script builds Debug, launches the app, and checks that its process remains running. It does not run tests. You can also open `macflare.xcodeproj` in Xcode and select the `macflare` scheme on **My Mac**. See [CONTRIBUTING.md](CONTRIBUTING.md) for test commands, Release builds, signing, and optional hot reload.
+This builds Debug without installing it. With [development signing](CONTRIBUTING.md#development-launcher) configured, run `./script/build_and_run.sh --verify` to update and launch the shared Dock app. You can also open `macflare.xcodeproj` in Xcode and select the `macflare` scheme on **My Mac**. See [CONTRIBUTING.md](CONTRIBUTING.md) for test commands, Release builds, signing, and optional hot reload.
 
 ## 🛠️ Engineering baseline
 
@@ -38,13 +38,15 @@ Use short-lived feature branches and pull requests into `main`; there is no sepa
 
 Choose an account and optionally a domain in the toolbar. The sidebar shows all known resources, tag status and clickable key counts for the account. Filter by name (⌘F), type, key, value or an exact pair such as `env=prod`. Grouping shows a resource under each of its keys. The footer counts distinct matches. Select a row and press ⌥⌘I for its ID and tags.
 
-Macflare joins [Resource Tagging](https://developers.cloudflare.com/resource-tagging/) with read-only lists of zones, DNS records, Workers, D1 databases, Durable Object namespaces, Access applications and Access service tokens. Other types appear only through tags. **Partial Coverage** explains unavailable sources. A missing tag permission leaves tag status unknown. An empty list cannot establish that the account has no resources.
+Macflare joins [Resource Tagging](https://developers.cloudflare.com/resource-tagging/) with account and zone listings, including Workers, D1, R2, KV, Queues, Access, DNS and Pages. Open **Inventory Coverage** from the footer to see type counts, filter the list or check missing permissions. Coverage depends on the [catalog](macflare/Services/API/ProductCatalog.swift), plan and granted reads. A missing tag permission leaves tag status unknown. A type outside the tagging catalog appears under **Not Taggable**.
+
+Select one or more resources, open the inspector and choose **Manage Tags** to preview adding, changing or removing a key. Previews stay in memory. **Discard Preview** clears them. A refresh discards conflicting proposals. Macflare sends no tag writes.
 
 For D1, Macflare requests database UUIDs and names only. Within each account it matches the UUID to the tag resource ID, even after a rename. A database without a matching row appears as untagged only after the tag cursor ends successfully. Incomplete reads leave tag status unknown or the previous snapshot stale. **Tag Listing Only** marks entries without a matching inventory row.
 
 Each window keeps snapshots in memory by account until sign-out or window closure. The last selected domain ID persists per account. Macflare refreshes on account selection, foreground activation and ⌘R. While open it normally refreshes every five minutes, doubling the delay up to an hour for failures or partial responses. Offline or server failures leave the previous result marked stale.
 
-See [resource read scopes](Docs/authentication.md#resource-read-scopes) to configure access. A Debug fixture supports offline browsing.
+See [resource read scopes](Docs/authentication.md#resource-read-scopes) to configure access. In Debug, open **Settings** to switch between Live and Fixture data or hide sidebar sections.
 
 ## ❤️ Support macflare
 

@@ -67,6 +67,9 @@ fastlane/test_output
 *.xcscmblueprint
 
 # Personal development configuration
+/Config/LocalSigning.xcconfig
+/Config/LocalKeychain.entitlements
+/Config/OAuth*.xcconfig
 macflare/Config/Development.xcconfig
 *.local.xcconfig
 *.provisionprofile

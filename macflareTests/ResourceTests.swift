@@ -222,3 +222,100 @@ struct D1InventoryTests {
         #expect(partial.resources.filter(ResourceFilter(scope: .untagged).matches).isEmpty)
     }
 }
+
+@MainActor
+struct ProductCatalogTests {
+    @Test func multipleServicesJoinTagsWithoutConfusingUnsupportedAndUntagged() async throws {
+        let inventory = ResourceInventory { path, query in
+            let args = Dictionary(uniqueKeysWithValues: query.map { ($0.name, $0.value ?? "") })
+            switch path {
+            case "accounts/a/tags/resources":
+                return Data(#"{"success":true,"result":[{"type":"kv_namespace","id":"cache","name":"old","tags":{"key":"prod"}},{"type":"worker_version","id":"v","name":"old","worker_id":"w","tags":{"key":"test"}}],"result_info":{"count":2}}"#.utf8)
+            case "accounts/a/storage/kv/namespaces":
+                return Data(#"{"success":true,"result":[{"id":"cache","title":"new"}]}"#.utf8)
+            case "accounts/a/queues":
+                return Data(#"{"success":true,"result":[{"queue_id":"cache","queue_name":"Queue"}]}"#.utf8)
+            case "accounts/a/workers/workers":
+                return Data(#"{"success":true,"result":[{"id":"w","name":"worker"}]}"#.utf8)
+            case "accounts/a/workers/workers/w/versions":
+                return Data(#"{"success":true,"result":[{"id":"v"}]}"#.utf8)
+            case "accounts/a/r2/buckets":
+                if args["cursor"] == nil {
+                    return Data(#"{"success":true,"result":{"buckets":[]},"result_info":{"cursor":"next"}}"#.utf8)
+                }
+                #expect(args["cursor"] == "next")
+                return Data(#"{"success":true,"result":{"buckets":[{"name":"files"}]}}"#.utf8)
+            case "accounts/a/workflows":
+                return Data(#"{"success":true,"result":[{"name":"scheduled","id":22}]}"#.utf8)
+            case "accounts/a/gateway/pacfiles":
+                return Data(#"{"success":true,"result":null,"result_info":{"page":1,"count":0,"total_count":0}}"#.utf8)
+            case "accounts/a/pages/projects":
+                #expect(args["per_page"] == "10")
+                throw CloudflareAPIError.planUnavailable
+            default: return Data(#"{"success":true,"result":[]}"#.utf8)
+            }
+        }
+        let result = try await inventory.expanded(account: "a", name: "Example")
+        #expect(result.issues == ["Pages Project: unavailable on this plan"])
+        #expect(result.resources.count == 7)
+        #expect(result.resources.first { $0.name == "new" }?.tags == ["key": "prod"])
+        #expect(result.resources.first { $0.id.type == "worker_version" }?.tags == ["key": "test"])
+        #expect(result.resources.filter(\.tagOnly).isEmpty)
+        #expect(result.resources.filter(ResourceFilter(scope: .unsupported).matches).map(\.name) == ["scheduled"])
+        #expect(result.resources.filter(ResourceFilter(scope: .untagged).matches).count == 4)
+    }
+
+    @Test func incompleteOrLoopingProductReadsDoNotClaimEmptyResults() async {
+        let source = ProductSource("image", "images/v2", .image)
+        let request = ProductRequest(source: source, root: "accounts/a")
+        let loop = ResourceInventory { _, _ in
+            Data(#"{"success":true,"result":{"images":[],"continuation_token":"next"}}"#.utf8)
+        }
+        let ambiguous = ResourceInventory { _, _ in Data(#"{"success":true,"result":null}"#.utf8) }
+        for inventory in [loop, ambiguous] {
+            await #expect(throws: (any Error).self) {
+                try await request.list(using: inventory, tagged: [])
+            }
+        }
+    }
+
+    @Test func firstResultsCannotCrossSessionsOrReplacePreviousInventory() async {
+        let store = ResourceStore()
+        let rows = InventorySnapshot(resources: [], issues: [], updated: .now)
+        store.select("a")
+        await store.refresh { account in
+            let publish = store.preview(for: account)
+            publish(rows)
+            #expect(store.snapshot?.issues.isEmpty == false)
+            store.select("b")
+            publish(rows)
+            #expect(store.snapshot == nil)
+            return rows
+        }
+        #expect(store.snapshot == nil)
+        await store.refresh { _ in rows }
+        await store.refresh { account in
+            store.preview(for: account)(rows)
+            #expect(store.snapshot?.issues.isEmpty == true)
+            throw URLError(.notConnectedToInternet)
+        }
+        #expect(store.snapshot?.updated == rows.updated)
+        #expect(store.failure == "Offline")
+    }
+
+    @Test func tagPreviewPreservesUnrelatedKeysAndSkipsUnverifiedRows() throws {
+        let worker = Resource(id: .init(type: "worker", raw: "a"), name: "edge", zone: nil, tags: ["team": "web", "env": "test"])
+        let queue = Resource(id: .init(type: "queue", raw: "a"), name: "jobs", zone: nil, tags: [:])
+        let unknown = Resource(id: .init(type: "zone", raw: "x"), name: "zone", zone: "x", tags: nil)
+        let orphan = Resource(id: .init(type: "worker", raw: "y"), name: "deleted", zone: nil, tags: [:], tagOnly: true)
+        let selection = [worker, queue, worker, unknown, orphan]
+        let edits = TagOperation(key: "env", value: "prod").changes(for: selection)
+        #expect(edits.map(\.tags) == [["team": "web", "env": "prod"], ["env": "prod"]])
+        #expect(TagOperation(key: "env", removing: true).changes(for: selection).map(\.tags) == [["team": "web"]])
+        #expect(TagOperation(key: "flag").changes(for: [queue]).first?.tags == ["flag": ""])
+        #expect(TagOperation(key: " ").changes(for: selection).isEmpty)
+        #expect(TagOperation(key: String(repeating: "x", count: 257)).validation != nil)
+        #expect(TagOperation(key: "a", value: String(repeating: "x", count: 1025)).validation != nil)
+        #expect(worker.tags?["env"] == "test")
+    }
+}
