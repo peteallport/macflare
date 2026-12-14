@@ -32,7 +32,7 @@ Use short-lived feature branches and pull requests into `main`; there is no sepa
 
 ## Cloudflare sign-in
 
-[Configure Cloudflare sign-in](Docs/authentication.md) to load accounts and use the read-only workspace. Macflare uses PKCE and stores session credentials in Keychain.
+[Configure Cloudflare sign-in](Docs/authentication.md) to load accounts and use the read-only workspace. Macflare uses PKCE. Provisioned builds save sessions in Keychain. Ad hoc builds keep them in memory until you quit.
 
 ## Resource Workspace
 

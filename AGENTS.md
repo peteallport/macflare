@@ -22,7 +22,7 @@ Macflare is a native macOS prototype for Cloudflare power users. It implements P
 - Prefer accessible SwiftUI views. Use AppKit for missing macOS integration and wrap it narrowly for SwiftUI.
 - Follow Apple's Human Interface Guidelines and Swift API Design Guidelines. Use clear names, focused functions, and documentation comments for public APIs or non-obvious behavior.
 - Keep the README and contributor guide aligned with actual behavior. Do not describe planned authentication, CloudKit, push, or file features as implemented.
-- Never log credentials or sensitive user data. Authentication credentials are stored in Keychain; iCloud sync is not configured.
+- Never log credentials or sensitive user data. Use the app’s own Data Protection Keychain group for saved sessions. Keep ad hoc sessions in memory and iCloud sync disabled.
 - Use Context7 for current library/API documentation and primary-source web documentation when needed.
 
 ## License

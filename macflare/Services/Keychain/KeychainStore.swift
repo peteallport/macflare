@@ -7,6 +7,7 @@
 //  Secure persistence for the OAuth token using the macOS Keychain.
 //
 
+import CryptoKit
 import Foundation
 import Security
 
@@ -37,36 +38,45 @@ struct KeychainStore: AuthTokenStoring {
         }
     }
 
-    let service: String
-    let account: String
-
-    init(service: String = "com.macflare.oauth", account: String = "cloudflare-token") {
-        self.service = service
-        self.account = account
+    /// Only the app's signed identifier may select a persistent access group.
+    /// An ad hoc build has no such entitlement and keeps the session in memory.
+    nonisolated static var signedApplicationID: String? {
+        guard let task = SecTaskCreateFromSelf(nil) else { return nil }
+        return SecTaskCopyValueForEntitlement(task, "com.apple.application-identifier" as CFString, nil) as? String
     }
 
-    /// Each OAuth registration owns a separate token. In particular, development
-    /// sign-out must never delete or refresh the production registration's session.
-    /// The legacy unscoped item is deliberately left alone: its client is unknown.
-    init(clientID: String, service: String = "com.macflare.oauth") {
-        self.init(service: service, account: "cloudflare-token:\(clientID)")
-    }
+    let baseQuery: [String: Any]
 
-    private var baseQuery: [String: Any] {
-        [
+    init?(
+        clientID: String,
+        bundleID: String? = Bundle.main.bundleIdentifier,
+        applicationID: String? = KeychainStore.signedApplicationID
+    ) {
+        guard !clientID.isEmpty, !clientID.hasPrefix("$("),
+              let bundleID, !bundleID.isEmpty,
+              let applicationID, let separator = applicationID.firstIndex(of: "."),
+              separator != applicationID.startIndex,
+              applicationID[applicationID.index(after: separator)...] == bundleID else { return nil }
+
+        // Keep registration IDs out of searchable Keychain metadata. Never
+        // adopt legacy items or search other groups on read, update or delete.
+        let account = Data(SHA256.hash(data: Data(clientID.utf8))).base64EncodedString()
+        baseQuery = [
             kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
+            kSecUseDataProtectionKeychain as String: true,
+            kSecAttrAccessGroup as String: applicationID,
+            kSecAttrService as String: bundleID + ".session",
             kSecAttrAccount as String: account,
+            kSecAttrSynchronizable as String: false,
         ]
     }
 
-    /// Saves (or replaces) the token. The item is accessible only after first
-    /// unlock and never syncs to other devices.
+    /// Store only on this Mac, accessible while unlocked.
     func save(_ token: AuthToken) throws {
         let data = try JSONEncoder().encode(token)
         let attributes: [String: Any] = [
             kSecValueData as String: data,
-            kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
+            kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly,
         ]
 
         let status = SecItemCopyMatching(baseQuery as CFDictionary, nil)

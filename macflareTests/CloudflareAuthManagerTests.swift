@@ -31,6 +31,7 @@ struct CloudflareAuthManagerTests {
     private func makeFixture(
         token: AuthToken? = nil,
         responses: [OAuthStubResponse] = [],
+        useDefaultStore: Bool = false,
         authorizer: OAuthTestAuthorizer? = nil
     ) -> OAuthFixture {
         let authorizer = authorizer ?? OAuthTestAuthorizer()
@@ -52,7 +53,7 @@ struct CloudflareAuthManagerTests {
         )
         let manager = CloudflareAuthManager(
             authorizer: authorizer,
-            keychain: store,
+            keychain: useDefaultStore ? nil : store,
             urlSession: session,
             configuration: configuration,
             now: { clock.now }
@@ -69,6 +70,19 @@ struct CloudflareAuthManagerTests {
         AuthToken(accessToken: access, refreshToken: refresh, tokenType: "Bearer",
                   scope: "account-settings.read offline_access",
                   expiresAt: Self.instant.addingTimeInterval(expired ? -1 : 3_600))
+    }
+
+    @Test(.enabled(if: KeychainStore.signedApplicationID == nil, "Requires an ad hoc test host"))
+    func adHocSignInLastsOnlyForThisSession() async throws {
+        let fixture = makeFixture(responses: [.refreshed, .accounts], useDefaultStore: true)
+        await fixture.manager.signIn()
+        #expect(fixture.manager.state == .signedIn)
+        #expect(try await fixture.manager.validAccessToken() == "new-access")
+        #expect(fixture.manager.sessionNotice != nil)
+        let reopened = makeFixture(useDefaultStore: true)
+        await reopened.manager.restore()
+        #expect(reopened.manager.state == .signedOut)
+        #expect(await reopened.server.requests.isEmpty)
     }
 
     @Test func signInExchangesPKCECodeAndLoadsAccounts() async throws {

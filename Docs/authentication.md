@@ -4,6 +4,12 @@ Use a [Cloudflare OAuth client](https://developers.cloudflare.com/fundamentals/o
 
 Set `CLOUDFLARE_CLIENT_ID` in a private, unshared Xcode scheme under **Run → Arguments → Environment Variables**. Keep the value out of source files, shared schemes, build settings, and app bundles. The app reads it at launch. Without it, sign-in is unavailable and Macflare skips session restoration.
 
+## Session Storage
+
+Use a distinct bundle ID for each independently signed app. Macflare uses the signed application identifier as its private Data Protection Keychain group. Each OAuth registration has its own item, accessible only while this Mac is unlocked. Sign-out removes only the current item.
+
+Ad hoc builds and builds without a matching application identifier keep tokens in memory until you quit. Earlier Keychain entries are left untouched. Sign in again after switching identities or upgrading from the previous storage format.
+
 ## Resource Read Scopes
 
 Set `CLOUDFLARE_RESOURCE_SCOPES` in the same launch environment to request a space-separated subset of the following scopes approved for your registration.
@@ -22,4 +28,4 @@ Sign out and back in after changing permissions. Macflare ignores unsupported sc
 
 ## Verification
 
-Use the [offline fixture](../CONTRIBUTING.md) to inspect the workspace without an account. To check a live session, sign in, verify the expected accounts and authorized resources, reopen the app to check restoration, then sign out. Keep account data and authorization details out of test reports.
+Use the [offline fixture](../CONTRIBUTING.md) to inspect the workspace without an account. To check a live session, sign in, verify the expected accounts and authorized resources, then sign out. On a provisioned build, also quit and reopen the app before signing out to check restoration. An ad hoc build should reopen signed out. Keep account data and authorization details out of test reports.

@@ -40,7 +40,7 @@ CONFIGURATION=Release ./script/build_and_run.sh --verify
 
 The script defaults to Debug and uses the ad-hoc entitlement copy described below. `--verify` checks that the launched process remains running; it does not execute tests or establish that login works.
 
-For live access, follow the [authentication setup](Docs/authentication.md). Debug and Release builds share the same runtime configuration mechanism.
+For live access, follow the [authentication setup](Docs/authentication.md). Debug and Release builds share the same runtime configuration mechanism. Ad hoc builds use memory-only sessions. Test persistence with a provisioned app using a separate development bundle ID and your own registration.
 
 Use these commands to run the Debug unit/UI tests and build Release with ad-hoc signing. The generated entitlement copies omit only push/iCloud claims that require provisioning, while retaining sandbox, file, network, and configuration-specific hot reload permissions. No Apple Developer account, provisioning profile, or signing certificate is needed for these checks; they do not validate provisioned cloud/push behavior:
 
@@ -174,7 +174,7 @@ protection and required CI are additional layers, not substitutes.
 
 - **Before commits:** Gitleaks scans the active index, alongside privacy checks for
   local home paths, literal Cloudflare account/zone IDs, private-key headers, signing
-  material, private environment/configuration files, and `private/`, `captures/`, or
+  material, private environment/configuration files, hardcoded Keychain services in the app snapshot, and `private/`, `captures/`, or
   `account-exports/` directories. These are explicit patterns, not a guarantee that
   all personal or business information can be recognized. Review the staged diff.
 - **Before pushes and in CI:** scan the full ancestry of each pushed ref (CI: the checked-out revision) with

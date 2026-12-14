@@ -8,6 +8,7 @@
 //
 
 import Foundation
+import Security
 import Testing
 @testable import macflare
 
@@ -140,60 +141,65 @@ struct OAuthTests {
 
     // MARK: - Keychain
 
-    @Test func keychainStoreRoundTripsToken() throws {
-        // Use a unique account so the test never collides with a real session.
-        let store = KeychainStore(service: "com.macflare.tests", account: UUID().uuidString)
-        defer { try? store.delete() }
-
-        let token = AuthToken(
-            accessToken: "access",
-            refreshToken: "refresh",
-            tokenType: "Bearer",
-            scope: "account-settings.read",
-            expiresAt: Date().addingTimeInterval(3600)
-        )
-        try store.save(token)
-
-        let loaded = try store.load()
-        #expect(loaded == token)
-
-        try store.delete()
-        #expect(try store.load() == nil)
+    @Test func missingOrMismatchedIdentityDisablesPersistence() {
+        let bundle = "org.example.community"
+        let app = "TEST." + bundle
+        #expect(KeychainStore(clientID: "client", bundleID: bundle, applicationID: nil) == nil)
+        #expect(KeychainStore(clientID: "client", bundleID: nil, applicationID: app) == nil)
+        #expect(KeychainStore(clientID: "client", bundleID: bundle, applicationID: "TEST.org.example.other") == nil)
+        #expect(KeychainStore(clientID: "client", bundleID: bundle, applicationID: "." + bundle) == nil)
+        #expect(KeychainStore(clientID: "", bundleID: bundle, applicationID: app) == nil)
+        #expect(KeychainStore(clientID: "$(CLIENT_ID)", bundleID: bundle, applicationID: app) == nil)
     }
 
-    @Test func keychainClientIsolationPreservesProductionAndLegacySessions() throws {
-        let service = "com.macflare.tests.\(UUID().uuidString)"
-        let development = KeychainStore(clientID: "test-development", service: service)
-        let production = KeychainStore(clientID: "test-production", service: service)
-        let legacy = KeychainStore(service: service)
-        defer {
-            try? development.delete()
-            try? production.delete()
-            try? legacy.delete()
+    @Test func keychainQueriesRequireBothAppAndRegistration() throws {
+        func query(_ bundle: String, team: String = "TEST", client: String = "test-client") throws -> [String: Any] {
+            let app = team + "." + bundle
+            let store = try #require(KeychainStore(clientID: client, bundleID: bundle, applicationID: app))
+            let query = store.baseQuery
+            #expect(query[kSecUseDataProtectionKeychain as String] as? Bool == true)
+            #expect(query[kSecAttrSynchronizable as String] as? Bool == false)
+            #expect(query[kSecAttrAccessGroup as String] as? String == app)
+            #expect(query[kSecAttrService as String] as? String == bundle + ".session")
+            let account = try #require(query[kSecAttrAccount as String] as? String)
+            #expect(!account.isEmpty && !account.contains(client))
+            return query
         }
 
+        let bundle = "org.example.community"
+        let first = try query(bundle)
+        let otherBuild = try query("org.example.development")
+        let otherTeam = try query(bundle, team: "OTHER")
+        let otherClient = try query(bundle, client: "second-client")
+        let repeated = try query(bundle)
+        let account = kSecAttrAccount as String
+        #expect(first[account] as? String == repeated[account] as? String)
+        #expect(first[account] as? String != otherClient[account] as? String)
+        #expect(first[kSecAttrService as String] as? String != otherBuild[kSecAttrService as String] as? String)
+        #expect(first[kSecAttrAccessGroup as String] as? String != otherTeam[kSecAttrAccessGroup as String] as? String)
+    }
+
+    @Test(.enabled(if: KeychainStore.signedApplicationID != nil, "Requires a provisioned test host"))
+    func signedKeychainIsolatesRegistrations() throws {
+        let first = try #require(KeychainStore(clientID: UUID().uuidString))
+        let second = try #require(KeychainStore(clientID: UUID().uuidString))
+        defer {
+            try? first.delete()
+            try? second.delete()
+        }
         func token(_ name: String) -> AuthToken {
-            AuthToken(accessToken: "\(name)-access", refreshToken: "\(name)-refresh",
-                      tokenType: "Bearer", scope: "account-settings.read offline_access",
+            AuthToken(accessToken: name, refreshToken: nil, tokenType: "Bearer", scope: nil,
                       expiresAt: Date(timeIntervalSince1970: 2_000_000_000))
         }
-        let legacyToken = token("legacy")
-        let developmentToken = token("development")
-        let productionToken = token("production")
-        try legacy.save(legacyToken)
 
-        // A registration must never adopt an older item whose client is unknown.
-        #expect(try development.load() == nil)
-        #expect(try production.load() == nil)
-        try development.save(developmentToken)
-        try production.save(productionToken)
-        #expect(try development.load() == developmentToken)
-        #expect(try production.load() == productionToken)
-        #expect(try legacy.load() == legacyToken)
-
-        try development.delete()
-        #expect(try development.load() == nil)
-        #expect(try production.load() == productionToken)
-        #expect(try legacy.load() == legacyToken)
+        try first.save(token("first"))
+        #expect(try second.load() == nil)
+        try second.save(token("second"))
+        try first.save(token("rotated"))
+        #expect(try first.load() == token("rotated"))
+        #expect(try second.load() == token("second"))
+        try first.delete()
+        #expect(try first.load() == nil)
+        #expect(try second.load() == token("second"))
     }
 }

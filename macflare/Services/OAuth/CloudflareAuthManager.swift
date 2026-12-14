@@ -23,7 +23,7 @@ final class CloudflareAuthManager {
     private(set) var canRetrySignOut = false
 
     @ObservationIgnored private let authorizer: any OAuthRedirectAuthorizing
-    @ObservationIgnored private let keychain: any AuthTokenStoring
+    @ObservationIgnored private let keychain: (any AuthTokenStoring)?
     @ObservationIgnored private let urlSession: URLSession
     @ObservationIgnored private let configuration: CloudflareOAuthConfig
     @ObservationIgnored private let now: @MainActor () -> Date
@@ -68,7 +68,7 @@ final class CloudflareAuthManager {
         sessionNotice = nil
         shouldRetryRestore = false
         do {
-            guard let stored = try keychain.load() else {
+            guard let stored = try keychain?.load() else {
                 state = .signedOut
                 return
             }
@@ -144,7 +144,10 @@ final class CloudflareAuthManager {
             let code = try authorizationCode(from: callback, expectedState: expectedState)
             let newToken = try await exchange(code: code, verifier: pkce.codeVerifier)
             try checkGeneration(expectedGeneration)
-            try keychain.save(newToken)
+            try keychain?.save(newToken)
+            if keychain == nil {
+                sessionNotice = "This build keeps you signed in until you quit Macflare."
+            }
             canRetrySignOut = false
             token = newToken
             await loadAccounts()
@@ -173,7 +176,7 @@ final class CloudflareAuthManager {
         shouldRetryRestore = false
         state = .signedOut
         do {
-            try keychain.delete()
+            try keychain?.delete()
             canRetrySignOut = false
         } catch {
             canRetrySignOut = true
@@ -285,7 +288,7 @@ final class CloudflareAuthManager {
 
     private func persistRefreshedToken(_ refreshed: AuthToken) {
         do {
-            try keychain.save(refreshed)
+            try keychain?.save(refreshed)
             if needsTokenPersistence { sessionNotice = nil }
             needsTokenPersistence = false
         } catch {
@@ -305,7 +308,7 @@ final class CloudflareAuthManager {
         state = .expired(OAuthError.sessionExpired.localizedDescription)
         sessionNotice = nil
         do {
-            try keychain.delete()
+            try keychain?.delete()
             canRetrySignOut = false
         } catch {
             canRetrySignOut = true
