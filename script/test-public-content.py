@@ -13,11 +13,16 @@ hooks = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(hooks)
 
 secret = 'gh' + 'p_' + 'AbC123dEf456GhI789jKl012MnO345pQr678sT'
+synthetic_id = 'a3' * 16
 cases = [
     ('notes.txt', 'token=' + secret, 'github-pat'),
     ('notes.txt', 'token=' + secret + ' # gitleaks:allow', 'github-pat'),
     ('notes.txt', '/' + 'Users/private-person/project', 'local-home-path'),
     ('notes.txt', 'account_id=' + 'a1' * 16, 'private-account-id'),
+    ('Config/OAuthProduction.xcconfig', 'CLOUDFLARE_CLIENT_ID = ' + synthetic_id, 'oauth-client-id'),
+    ('Config/OAuthDevelopment.xcconfig', 'DEV_CLIENT_ID[config=Debug] = ' + synthetic_id, 'oauth-client-id'),
+    ('example.json', '{"client_id": "' + synthetic_id + '"}', 'oauth-client-id'),
+    ('example.plist', '<key>CloudflareClientID</key>\n<string>' + synthetic_id + '</string>', 'oauth-client-id'),
     ('.env.production', 'NOT_A_SECRET=example', 'private-file'),
     ('captures/account.json', '{}', 'private-file'),
 ]
@@ -26,14 +31,14 @@ for name, content, rule in cases:
         test.stage(name, content)
         test.write(name, 'safe unstaged replacement')
         test.check_hook(rule, failure=True)
-        result = test.git('diff', '--cached')
-        assert content.encode() in result.stdout
+        assert test.git('show', ':' + name).stdout == content.encode()
         print('PASS private content blocked: ' + rule)
 with hooks.fixture() as test:
-    test.stage('README.md', 'Created by Peter C. Allport. client_id=public-client-id\n')
+    test.stage('README.md', 'Created by Peter C. Allport. client_id=<placeholder>\n')
+    test.stage('Config/Example.xcconfig', 'CLOUDFLARE_CLIENT_ID = $(LOCAL_CLIENT_ID)\n')
     test.write('README.md', secret)
     test.check_hook('Public-content checks passed')
-    print('PASS only index content scanned; public attribution and client IDs allowed')
+    print('PASS only index content scanned and placeholders allowed')
 with hooks.fixture() as test:
     alternate = test.root / '.git/alternate-index'
     shutil.copyfile(test.root / '.git/index', alternate)
@@ -50,12 +55,14 @@ with hooks.fixture() as test:
     print('PASS scanner failure blocks commit')
 with hooks.fixture() as test:
     test.stage('notes.txt', secret)
+    test.stage('Config/Example.xcconfig', 'CLOUDFLARE_CLIENT_ID = ' + synthetic_id)
     test.git('-c', 'core.hooksPath=/dev/null', 'commit', '-qm', 'Synthetic historical fixture')
-    test.git('rm', 'notes.txt')
+    test.git('rm', 'notes.txt', 'Config/Example.xcconfig')
     test.git('-c', 'core.hooksPath=/dev/null', 'commit', '-qm', 'Remove synthetic fixture')
     result = subprocess.run(['bash', str(hooks.REPOSITORY / '.githooks/pre-push')],
                             cwd=test.root, env=test.env, capture_output=True)
     assert result.returncode != 0 and b'github-pat' in result.stdout
+    assert b'oauth-client-id' in result.stdout and synthetic_id.encode() not in result.stdout + result.stderr
     assert secret.encode() not in result.stdout + result.stderr
     print('PASS pre-push blocks removed historical credentials without printing them')
 with hooks.fixture() as test:

@@ -37,6 +37,11 @@ def main():
     rules = {
         'local-home-path': re.compile(rb'/(?:Users|home)/[A-Za-z0-9_.-]+/'),
         'private-account-id': re.compile(rb'(?i)(?:account[_-]?id|zone[_-]?id)[\s"\x27:=]+[a-f0-9]{32}\b'),
+        'oauth-client-id': re.compile(
+            rb'(?i)client[_-]?id(?:\[[^\r\n\]]+\])*'
+            rb'(?:["\x27]?\s*[:=]\s*["\x27]?|</key>\s*<string>)'
+            rb'[a-z0-9_-]{32}(?![a-z0-9_-])'
+        ),
         'private-key': re.compile(rb'-----BEGIN (?:RSA |EC |OPENSSH |DSA |ENCRYPTED )?PRIVATE KEY-----'),
     }
     entries = []
