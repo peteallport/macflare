@@ -90,7 +90,15 @@ Use Swift Package Manager for third-party dependencies. Commit [`macflare.xcodep
 
 For an intentional dependency update, update the package in Xcode, review both the project requirement and lockfile diff, then run Debug tests and the Release build above. Do not delete the lockfile to fix a normal build.
 
-Hot reload is optional. Install [InjectionIII](https://github.com/johnno1962/InjectionIII/releases), open this project in it, then run a Debug build and edit a SwiftUI view. Inject observation, injection modifiers, interposable linking, and hot reload entitlements are confined to Debug. A successful normal build does not verify a live InjectionIII session.
+For interactive UI work on Apple silicon, the default Run action and `./script/build_and_run.sh` start [Swapify 0.5.0](https://github.com/tornikegomareli/swapify/releases/tag/v0.5.0). The first run builds the pinned CLI under `build/` with background launch enabled. No global installation or agent hooks are needed. The launcher warms up the app and watches Swift files until you press Control-C. Keep one watcher per worktree.
+
+```sh
+./script/build_and_run.sh
+```
+
+Save a view to reload it. To relaunch with a watcher already running, use `./script/swapify.sh run`. With the watcher stopped, use `./script/swapify.sh reload macflare/View/ResourceList.swift` for an explicit reload without snapshots. Rebuild for changes to model classes, startup, dependencies, or signing. Reloading files with class definitions can cause duplicate Objective-C class registrations.
+
+The reloadable app uses sample data and a separate ad hoc identity. Swapify disables App Sandbox and hardened runtime only for its Debug process. Keep the private `.swapify/` directory local. Use the wrapper so Xcode receives the fixture settings and locked packages. Use `./script/build_and_run.sh --verify` for live sign-in, Keychain, iCloud, and Dock testing. Regular Debug and Release builds retain sandboxing and hardened runtime. Release also retains library validation and omits debugger access. The existing Inject integration remains Debug-only.
 
 ## Signing and capabilities
 

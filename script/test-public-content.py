@@ -22,6 +22,7 @@ cases = [
     ('development.cer', 'example', 'private-file'),
     ('notes.txt', 'token=' + secret, 'github-pat'),
     ('notes.txt', 'token=' + secret + ' # gitleaks:allow', 'github-pat'),
+    ('.swapify/session.json', '{}', 'private-file'),
     ('notes.txt', '/' + 'Users/private-person/project', 'local-home-path'),
     ('notes.txt', 'account_id=' + 'a1' * 16, 'private-account-id'),
     ('Config/OAuthProduction.xcconfig', 'CLOUDFLARE_CLIENT_ID = ' + synthetic_id, 'oauth-client-id'),
@@ -93,6 +94,7 @@ with hooks.fixture() as test:
     print('PASS full-snapshot CI validates a clean index without staged changes')
 for name, content, rule in [
         ('captures/account.json', '{}', 'private-file'),
+        ('.swapify/session.json', '{}', 'private-file'),
         ('notes.txt', '/' + 'Users/private-person/project', 'local-home-path'),
         ('notes.txt', 'account_id=' + 'a1' * 16, 'private-account-id')]:
     with hooks.fixture() as test:

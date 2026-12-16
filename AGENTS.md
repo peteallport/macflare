@@ -4,9 +4,9 @@ Macflare is a native macOS app for browsing Cloudflare resources and managing ta
 
 ## Launching Macflare
 
-Prefer Swapify for fixture-only UI work when available. Keep live credentials out of previews and retain sandboxing and hardened runtime in Release.
+For UI work on Apple silicon, run `./script/build_and_run.sh`. Keep the fixture-only Swapify watcher running across view edits. Rebuild for model classes, signing, startup, or project changes. Keep live credentials out of previews and retain sandboxing and hardened runtime in Release.
 
-Use `./script/build_and_run.sh --verify` for the signed copy in `~/Applications` and `--build-only` for checks. Reuse the signing identity across worktrees and keep overrides outside Git. Supply OAuth settings at runtime.
+Use `./script/build_and_run.sh --verify` for the single signed Debug copy in `~/Applications` and `--build-only` for checks. Reuse the signing identity across worktrees and keep overrides outside Git. Supply OAuth settings at runtime.
 
 ## Development baseline
 
