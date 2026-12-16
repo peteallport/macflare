@@ -7,15 +7,15 @@
 
 import Foundation
 
-struct Resource: Identifiable, Sendable, Equatable {
-    struct ID: Hashable, Sendable {
+struct Resource: Identifiable, Sendable, Equatable, Codable {
+    struct ID: Hashable, Sendable, Codable {
         let type: String
         let raw: String
         var parent: String?
     }
 
     let id: ID
-    let name: String
+    var name: String
     let zone: String?
     // nil means tag coverage could not be established.
     var tags: [String: String]?
@@ -53,7 +53,26 @@ struct Resource: Identifiable, Sendable, Equatable {
         }
     }
 
+    static func commonTags(_ rows: [Resource]) -> [String: String] {
+        guard let first = rows.first?.tags else { return [:] }
+        return first.filter { key, value in rows.dropFirst().allSatisfy { $0.tags?[key] == value } }
+    }
+
     var keys: [String] { tags?.keys.sorted() ?? [] }
+
+    static func tagLabel(_ value: String) -> String {
+        guard value.allSatisfy(\.isLowercase) else { return value }
+        return value.prefix(1).uppercased() + value.dropFirst()
+    }
+
+    func tagLabel(for key: String) -> String {
+        guard let value = tags?[key], !value.isEmpty else { return key }
+        return Self.tagLabel(value)
+    }
+
+    var tagValues: [String] {
+        tags?.map { key, value in value.isEmpty ? key : value } ?? []
+    }
 
     var tagText: String {
         guard let tags else { return supportsTags ? "Unknown" : "Not Supported" }
@@ -68,6 +87,55 @@ struct Resource: Identifiable, Sendable, Equatable {
 enum ResourceScope: Hashable {
     case all, tagged, untagged, unknown, unsupported
     case key(String)
+    case tagValue(String, String?)
+}
+
+enum SearchToken: Identifiable, Hashable {
+    case type(String), tag(String), value(String)
+    var id: Self { self }
+    var title: String {
+        switch self {
+        case .type(let type): "Type: " + Resource.title(type)
+        case .tag(let key): "Tag: " + key
+        case .value(let value): "#" + value
+        }
+    }
+}
+
+struct ResourceQuery {
+    let terms: [String]
+    let types: Set<String>
+    let keys: Set<String>
+    let values: Set<String>
+
+    init(_ text: String, tokens: [SearchToken] = []) {
+        terms = text.split(whereSeparator: \.isWhitespace).map(String.init)
+        types = Set(tokens.compactMap { if case .type(let type) = $0 { return type }; return nil })
+        values = Set(tokens.compactMap { if case .value(let value) = $0 { return value }; return nil })
+        keys = Set(tokens.compactMap { if case .tag(let key) = $0 { return key }; return nil })
+    }
+
+    func matches(_ row: Resource, domain: String) -> Bool {
+        guard types.isEmpty || types.contains(row.id.type),
+              values.isEmpty || !values.isDisjoint(with: row.tagValues),
+              keys.allSatisfy({ row.tags?[$0] != nil }) else { return false }
+        return terms.allSatisfy { term in
+            let pair = term.split(separator: ":", maxSplits: 1)
+            if pair.count == 2 {
+                let value = String(pair[1])
+                switch pair[0].lowercased() {
+                case "type": return row.id.type.localizedCaseInsensitiveContains(value) ||
+                    Resource.title(row.id.type).localizedCaseInsensitiveContains(value)
+                case "domain": return domain.localizedCaseInsensitiveContains(value)
+                case "tag": return row.keys.contains { $0.localizedCaseInsensitiveContains(value) }
+                default: break
+                }
+            }
+            if !term.contains("="), row.name.localizedCaseInsensitiveContains(term) ||
+                row.id.raw.localizedCaseInsensitiveContains(term) { return true }
+            return ResourceFilter(tag: term).matches(row)
+        }
+    }
 }
 
 struct ResourceFilter: Equatable {
@@ -88,6 +156,7 @@ struct ResourceFilter: Equatable {
         case .unsupported: guard !row.supportsTags else { return false }
         case .unknown: guard row.tags == nil, row.supportsTags else { return false }
         case .key(let key): guard row.tags?[key] != nil else { return false }
+        case .tagValue(let key, let value): guard let tags = row.tags, tags[key] == value else { return false }
         }
         let query = tag.trimmingCharacters(in: .whitespaces)
         if query.isEmpty { return true }
@@ -102,12 +171,18 @@ struct ResourceFilter: Equatable {
     }
 }
 
+enum ResourceGrouping: Hashable {
+    case none, tagKey, values(String)
+}
+
 struct ResourceGroup: Identifiable {
     let id: ResourceScope
     let title: String
     let rows: [Resource]
 
-    static func sections(_ rows: [Resource]) -> [ResourceGroup] {
+    static func sections(_ rows: [Resource], by grouping: ResourceGrouping = .tagKey) -> [ResourceGroup] {
+        if grouping == .none { return [.init(id: .all, title: "", rows: rows)] }
+        var missing: [Resource] = []
         var keyed: [String: [Resource]] = [:]
         var unknown: [Resource] = []
         var unsupported: [Resource] = []
@@ -115,10 +190,25 @@ struct ResourceGroup: Identifiable {
         for row in rows {
             if !row.supportsTags { unsupported.append(row) }
             else if row.tags == nil { unknown.append(row) }
-            else if row.tags?.isEmpty == true { untagged.append(row) }
-            for key in row.keys { keyed[key, default: []].append(row) }
+            else if case .values(let key) = grouping {
+                if let value = row.tags?[key] { keyed[value, default: []].append(row) }
+                else { missing.append(row) }
+            } else if row.tags?.isEmpty == true {
+                untagged.append(row)
+            } else {
+                for key in row.keys { keyed[key, default: []].append(row) }
+            }
         }
-        var groups = keyed.keys.sorted().map { ResourceGroup(id: .key($0), title: $0, rows: keyed[$0] ?? []) }
+        var groups = keyed.keys.sorted().map { value -> ResourceGroup in
+            if case .values(let key) = grouping {
+                let title = value.isEmpty ? "Key Only" : Resource.tagLabel(value)
+                return ResourceGroup(id: .tagValue(key, value), title: title, rows: keyed[value] ?? [])
+            }
+            return ResourceGroup(id: .key(value), title: value, rows: keyed[value] ?? [])
+        }
+        if case .values(let key) = grouping, !missing.isEmpty {
+            groups.append(.init(id: .tagValue(key, nil), title: "No \(Resource.tagLabel(key)) Tag", rows: missing))
+        }
         if !untagged.isEmpty { groups.append(.init(id: .untagged, title: "Untagged", rows: untagged)) }
         if !unknown.isEmpty { groups.append(.init(id: .unknown, title: "Tags Unknown", rows: unknown)) }
         if !unsupported.isEmpty { groups.append(.init(id: .unsupported, title: "Tags Not Supported", rows: unsupported)) }

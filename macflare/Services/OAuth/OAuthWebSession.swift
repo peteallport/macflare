@@ -40,7 +40,7 @@ enum OAuthError: Error, LocalizedError, Equatable {
         case .missingCallbackURL:
             return "No callback was received from Cloudflare."
         case .invalidCallbackURL:
-            return "The sign-in response did not match MacFlare's registered callback. Please try again."
+            return "The sign-in response did not match Macflare's registered callback. Please try again."
         case .stateMismatch:
             return "The sign-in response failed a security check. Please try again."
         case .missingAuthorizationCode:
@@ -196,7 +196,7 @@ final class LoopbackOAuthAuthorizer {
         do {
             listener = try NWListener(using: parameters)
         } catch {
-            throw OAuthError.server("MacFlare could not open its sign-in callback. Close other MacFlare sign-in windows and try again.")
+            throw OAuthError.server("Macflare could not open its sign-in callback. Close other Macflare sign-in windows and try again.")
         }
         let id = UUID()
         activeID = id
@@ -211,10 +211,10 @@ final class LoopbackOAuthAuthorizer {
                         switch state {
                         case .ready:
                             if !self.openBrowser(url) {
-                                self.finish(id: id, result: .failure(OAuthError.server("MacFlare could not open your browser for sign-in.")))
+                                self.finish(id: id, result: .failure(OAuthError.server("Macflare could not open your browser for sign-in.")))
                             }
                         case .failed:
-                            self.finish(id: id, result: .failure(OAuthError.server("MacFlare could not listen for sign-in on 127.0.0.1:\(portNumber). Close other MacFlare sign-in windows and retry.")))
+                            self.finish(id: id, result: .failure(OAuthError.server("Macflare could not listen for sign-in on 127.0.0.1:\(portNumber). Close other Macflare sign-in windows and retry.")))
                         default:
                             break
                         }
@@ -270,11 +270,11 @@ final class LoopbackOAuthAuthorizer {
                         expectedState: expectedState
                     )
                 } catch {
-                    self.respond(connection, connectionID: connectionID, status: "400 Bad Request", body: "The callback did not match this sign-in. Return to MacFlare and try again.")
+                    self.respond(connection, connectionID: connectionID, status: "400 Bad Request", body: "The callback did not match this sign-in. Return to Macflare and try again.")
                     return
                 }
                 // Finish only after the small response is handed to the socket.
-                self.respond(connection, connectionID: connectionID, status: "200 OK", body: "You can close this tab and return to MacFlare.") {
+                self.respond(connection, connectionID: connectionID, status: "200 OK", body: "You can close this tab and return to Macflare.") {
                     self.finish(id: flowID, result: .success(callbackURL))
                     NSApplication.shared.activate(ignoringOtherApps: true)
                 }

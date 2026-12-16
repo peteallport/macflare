@@ -21,6 +21,7 @@ RESTRICTED_KEYS = {
     'com.apple.developer.aps-environment',
     'com.apple.developer.icloud-container-identifiers',
     'com.apple.developer.icloud-services',
+    'com.apple.developer.ubiquity-kvstore-identifier',
 }
 
 

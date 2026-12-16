@@ -21,6 +21,7 @@ struct CloudflareAuthManagerTests {
     @Test func missingRuntimeClientSkipsSavedSessions() async {
         let store = OAuthMemoryStore(token: nil)
         let manager = CloudflareAuthManager(keychain: store, configuration: .runtime(environment: [:]))
+        #expect(!manager.hasRegistration)
         await manager.restore()
         #expect(manager.state == .signedOut)
         #expect(store.loadCount == 0)
@@ -128,6 +129,32 @@ struct CloudflareAuthManagerTests {
         #expect(fixture.manager.state.failureMessage != nil)
         #expect(fixture.store.token == nil)
         #expect(await fixture.server.requests.isEmpty)
+    }
+
+    @Test func updatingAccessValidatesTheSelectedAccountBeforeReplacingCredentials() async throws {
+        let different = OAuthStubResponse.accountsPage(ids: ["other"], resultInfo: #"{"total_count":1}"#)
+        let fixture = makeFixture(token: token(), responses: [.accounts, .refreshed, different, .refreshed, .accounts])
+        await fixture.manager.restore()
+        await fixture.manager.updateAccess(account: "account-one")
+        #expect(fixture.manager.accessRevision == 0)
+        #expect(fixture.manager.accountError?.contains("selected account") == true)
+        #expect(fixture.store.token == token())
+        await fixture.manager.updateAccess(account: "account-one")
+        #expect(fixture.manager.accessRevision == 1)
+        #expect(fixture.store.token?.accessToken == "new-access")
+        #expect(fixture.manager.state == .signedIn)
+    }
+
+    @Test func cancellingAccessUpdatePreservesSession() async throws {
+        let authorizer = OAuthTestAuthorizer()
+        authorizer.callback = .cancelled
+        let fixture = makeFixture(token: token(), responses: [.accounts], authorizer: authorizer)
+        await fixture.manager.restore()
+        await fixture.manager.updateAccess(account: "account-one")
+        #expect(fixture.store.token == token())
+        #expect(fixture.manager.accounts.count == 2)
+        #expect(fixture.manager.state == .signedIn)
+        #expect(!fixture.manager.updatingAccess)
     }
 
     @Test func cancellingSignInLeavesNoSession() async {
@@ -636,6 +663,78 @@ struct CloudflareAuthManagerTests {
         #expect(!fixture.manager.canRetrySignOut)
         #expect(fixture.manager.sessionNotice == nil)
         #expect(fixture.store.deleteCount == 2)
+    }
+
+    @Test func tagSaveRequestsOnlyTagAccessAndPreservesSessionOnDenial() async throws {
+        let fixture = makeFixture(token: token(), responses: [.accounts, .refreshed])
+        await fixture.manager.restore()
+        await fixture.manager.updateAccess(account: "account-one", tagWrite: true)
+        let url = try #require(fixture.authorizer.authorizationURL)
+        let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems
+        let scopes = query?.first { $0.name == "scope" }?.value
+        #expect(scopes == "account-settings.read offline_access tag.read tag.write")
+        #expect(!fixture.manager.canWriteTags)
+        #expect(fixture.store.token == token())
+        #expect(fixture.manager.accessRevision == 0)
+    }
+
+    @Test func tagSaveMergesUnrelatedChangesAndChecksVersion() async throws {
+        let grant = OAuthStubResponse(status: 200, body: #"{"access_token":"new","token_type":"Bearer","scope":"tag.read tag.write account-settings.read","expires_in":3600}"#)
+        let listing = OAuthStubResponse(status: 200, body: #"{"success":true,"result":[{"type":"dns_record","id":"record","zone_id":"zone","name":"demo","etag":"v1:sample","tags":{"team":"blue","env":"dev"}}],"result_info":{"count":1}}"#)
+        let result = OAuthStubResponse(status: 200, body: #"{"success":true,"result":{"type":"dns_record","id":"record","tags":{"team":"blue","env":"prod"}}}"#)
+        let fixture = makeFixture(token: token(), responses: [.accounts, grant, .accounts, listing, result])
+        await fixture.manager.restore()
+        await fixture.manager.updateAccess(account: "account-one", tagWrite: true)
+        #expect(fixture.manager.canWriteTags)
+        let row = Resource(id: .init(type: "dns_record", raw: "record"), name: "demo", zone: "zone", tags: ["env": "dev"])
+        let change = TagChange(original: row, tags: ["env": "prod"])
+        let saved = try await fixture.manager.makeAPIClient().writeTags(change, account: "account-one")
+        #expect(saved == ["team": "blue", "env": "prod"])
+        let requests = await fixture.server.requests
+        let put = try #require(requests.last)
+        #expect(put.httpMethod == "PUT")
+        #expect(put.url?.path == "/client/v4/zones/zone/tags")
+        #expect(put.value(forHTTPHeaderField: "If-Match") == "\"v1:sample\"")
+        #expect(put.value(forHTTPHeaderField: "Authorization") == "Bearer new")
+        let body = try #require(put.httpBody)
+        let json = try #require(JSONSerialization.jsonObject(with: body) as? [String: Any])
+        #expect(json["tags"] as? [String: String] == saved)
+        #expect(json["resource_id"] as? String == "record")
+    }
+
+    @Test func firstTagAndLastRemovalTargetOnlyTheTagsEndpoint() async throws {
+        let empty = OAuthStubResponse(status: 200, body: #"{"success":true,"result":[],"result_info":{"count":0}}"#)
+        let written = OAuthStubResponse(status: 200, body: #"{"success":true,"result":{"type":"worker_version","id":"ver","tags":{"flag":""}}}"#)
+        let listing = OAuthStubResponse(status: 200, body: #"{"success":true,"result":[{"type":"worker_version","id":"ver","name":"v","worker_id":"parent","etag":"v1:example","tags":{"flag":""}}],"result_info":{"count":1}}"#)
+        let fixture = makeFixture(token: token(), responses: [.accounts, empty, written, listing, .init(status: 204, body: "")])
+        await fixture.manager.restore()
+        let client = fixture.manager.makeAPIClient()
+        var row = Resource(id: .init(type: "worker_version", raw: "ver", parent: "parent"), name: "v", zone: nil, tags: [:])
+        row.tags = try await client.writeTags(TagChange(original: row, tags: ["flag": ""]), account: "account-one")
+        let removed = try await client.writeTags(TagChange(original: row, tags: [:]), account: "account-one")
+        #expect(removed.isEmpty)
+        let requests = await fixture.server.requests
+        #expect(requests.map(\.httpMethod) == ["GET", "GET", "PUT", "GET", "DELETE"])
+        let json = try JSONSerialization.jsonObject(with: #require(requests[2].httpBody)) as? [String: Any]
+        #expect(json?["worker_id"] as? String == "parent")
+        #expect(requests[2].value(forHTTPHeaderField: "If-None-Match") == "*")
+        #expect(requests[4].url?.path == "/client/v4/accounts/account-one/tags")
+        #expect(requests[4].url?.query?.contains("worker_id=parent") == true)
+    }
+
+    @Test func tagConflictStopsBatchWithoutLosingConfirmedChanges() async {
+        let empty = OAuthStubResponse(status: 200, body: #"{"success":true,"result":[],"result_info":{"count":0}}"#)
+        let written = OAuthStubResponse(status: 200, body: #"{"success":true,"result":{"type":"worker","id":"one","tags":{"env":"new"}}}"#)
+        let conflict = OAuthStubResponse(status: 200, body: #"{"success":true,"result":[{"type":"worker","id":"two","name":"two","etag":"v1:sample","tags":{"env":"other"}}],"result_info":{"count":1}}"#)
+        let fixture = makeFixture(token: token(), responses: [.accounts, empty, written, conflict])
+        await fixture.manager.restore()
+        let changes = ["one", "two", "three"].map { id in
+            TagChange(original: Resource(id: .init(type: "worker", raw: id), name: id, zone: nil, tags: [:]), tags: ["env": "new"])
+        }
+        let result = await TagSaveRequest(changes: changes).submit(using: fixture.manager.makeAPIClient(), account: "account-one")
+        #expect(result.confirmed.count == 1)
+        #expect(result.notice?.contains("two") == true)
+        #expect(await fixture.server.requests.count == 4)
     }
 
     private func decodeForm(_ request: URLRequest) throws -> [String: String] {

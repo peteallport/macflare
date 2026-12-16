@@ -21,9 +21,13 @@ final class MacflareUITests: XCTestCase {
         app.launch()
         defer { app.terminate() }
         XCTAssertTrue(app.staticTexts["edge-router"].waitForExistence(timeout: 8))
-        XCTAssertTrue(app.textFields["resourceName"].exists)
-        XCTAssertTrue(app.textFields["resourceTag"].exists)
-        XCTAssertTrue(app.staticTexts["www.example.test"].exists)
+        XCTAssertEqual(app.searchFields.count, 1)
+        // SwiftUI may attach the identifier to the enclosing scroll view.
+        // Check both records in the same native data view, excluding the sidebar.
+        let lists = app.tables.allElementsBoundByIndex + app.outlines.allElementsBoundByIndex
+        let resources = lists.first { $0.staticTexts["edge-router"].exists }
+        XCTAssertNotNil(resources)
+        XCTAssertTrue(resources?.staticTexts["www.example.test"].exists == true)
     }
     #endif
 
@@ -42,7 +46,8 @@ final class MacflareUITests: XCTestCase {
         XCTAssertTrue(title.waitForExistence(timeout: 5))
         XCTAssertEqual(title.value as? String, "Macflare")
         XCTAssertEqual(subtitle.value as? String, "Cloudflare for power users on macOS.")
-        XCTAssertTrue(signInButton.isEnabled)
+        XCTAssertFalse(signInButton.isEnabled)
+        XCTAssertTrue(app.staticTexts["missingRegistration"].exists)
         XCTAssertTrue(signInButton.isHittable)
         XCTAssertEqual(signInButton.label, "Sign in with Cloudflare")
 

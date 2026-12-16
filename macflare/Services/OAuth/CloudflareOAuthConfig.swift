@@ -22,18 +22,12 @@ struct CloudflareOAuthConfig: Sendable {
     /// are not accepted. Request only account listing and refresh-token access.
     var scopes = ["account-settings.read", "offline_access"]
 
-    var scopeString: String { scopes.joined(separator: " ") }
     var isConfigured: Bool { !clientID.isEmpty && !clientID.hasPrefix("$(") }
 
-    static let resourceScopes = [
-        "tag.read", "zone.read", "dns.read", "workers-scripts.read",
-        "d1.read", "access-app.read", "access-service-token.read",
-        "workers-kv-storage.read", "workers-r2-storage.read", "workers-routes.read",
-        "queues.read", "pages.read", "workers-ai.read", "vectorize.read",
-        "cloudflare-images.read", "stream.read", "cloudflare-tunnel.read",
-        "load-balancers.read", "zone-settings.read", "account-rulesets.read",
-        "access-groups.read", "access-policies.read", "access-identity-providers.read",
-        "logs.read", "turnstile.read", "waiting-rooms.read", "hyperdrive.read",
+    // Only request explicitly registered reads. Keep older valid grants available
+    // to installations that already use them.
+    static let resourceScopes = InventoryPermissions.reads.map(\.scope) + [
+        "workers-scripts.read", "logs.read", "waiting-rooms.read", "ai.read", "challenge-widgets.read",
     ]
 
     mutating func includeRegisteredReads(_ setting: String) {
@@ -41,10 +35,31 @@ struct CloudflareOAuthConfig: Sendable {
         scopes += Self.resourceScopes.filter { requested.contains($0) && !scopes.contains($0) }
     }
 
-    static let live = runtime(environment: ProcessInfo.processInfo.environment)
+    private struct LocalRegistration: Decodable {
+        let clientID: String
+        let readScopes: [String]?
+    }
+
+    static let live: CloudflareOAuthConfig = {
+        let environment = ProcessInfo.processInfo.environment
+        guard environment["XCTestConfigurationFilePath"] == nil,
+              environment["MACFLARE_UI_TESTING"] != "1" else { return runtime(environment: [:]) }
+        let file = URL.applicationSupportDirectory.appending(path: "macflare/OAuth.local.json")
+        return runtime(environment: environment, registrationFile: file)
+    }()
 
     /// Resolve the registration at launch so the same bundle can be used with different clients.
-    static func runtime(environment: [String: String]) -> CloudflareOAuthConfig {
+    static func runtime(environment: [String: String], registrationFile: URL? = nil) -> CloudflareOAuthConfig {
+        // Treat each registration and its scopes as a unit. An explicit scheme
+        // override must never inherit the Dock client's scopes or session.
+        if environment["CLOUDFLARE_CLIENT_ID"] == nil, let registrationFile,
+           let data = try? Data(contentsOf: registrationFile),
+           let local = try? JSONDecoder().decode(LocalRegistration.self, from: data) {
+            return runtime(environment: [
+                "CLOUDFLARE_CLIENT_ID": local.clientID,
+                "CLOUDFLARE_RESOURCE_SCOPES": (local.readScopes ?? []).joined(separator: " "),
+            ])
+        }
         let value = environment["CLOUDFLARE_CLIENT_ID"] ?? ""
         var config = CloudflareOAuthConfig(clientID: value.trimmingCharacters(in: .whitespacesAndNewlines))
         config.includeRegisteredReads(environment["CLOUDFLARE_RESOURCE_SCOPES"] ?? "")

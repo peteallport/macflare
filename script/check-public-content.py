@@ -73,7 +73,11 @@ def main():
         name = os.fsdecode(raw_path)
         path = Path(name)
         lower = name.lower()
-        if (path.suffix.lower() in {'.p12', '.pfx', '.mobileprovision', '.provisionprofile', '.key'}
+        if (path.suffix.lower() in {'.p12', '.pfx', '.mobileprovision', '.provisionprofile', '.key',
+                                    '.p8', '.cer', '.cert', '.crt', '.pem', '.keychain-db'}
+                or path.name.lower() in {'oauth.local.json', 'identities.local.json', 'signing.xcconfig',
+                                         'localkeychain.entitlements', 'localsigning.xcconfig'}
+                or path.name.lower().startswith('authkey_')
                 or lower.endswith('.local.xcconfig')
                 or path.name.lower() in {'.env', 'development.xcconfig', 'buildserver.json', 'id_rsa', 'id_ed25519'}
                 or (path.name.startswith('.env.') and path.name not in {'.env.example', '.env.template'})
@@ -89,6 +93,10 @@ def main():
         if lower.endswith(('.entitlements', '.plist')) and re.search(
                 rb'<key>\s*(?:keychain-access-groups|(?:com\.apple\.)?application-identifier)\s*</key>', data):
             findings.append((name, 'private-keychain-entitlement'))
+        if lower.endswith(('.entitlements', '.plist')) and re.search(
+                rb'<key>\s*com\.apple\.developer\.ubiquity-kvstore-identifier\s*</key>\s*'
+                rb'<string>(?!\$\(TeamIdentifierPrefix\)\$\(PRODUCT_BUNDLE_IDENTIFIER\)</string>)', data):
+            findings.append((name, 'private-icloud-identity'))
         if lower.startswith('macflare/') and lower.endswith('.swift') and (raw_path, oid) in snapshots:
             if re.search(rb'(?i)(?:\b(?:keychain)?service\s*(?::\s*String\s*)?[=:]|'
                          rb'kSecAttr(?:Service|AccessGroup)(?:\s+as\s+String)?\s*\]?\s*[=:])\s*"[^"\\]', data):

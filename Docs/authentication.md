@@ -2,9 +2,9 @@
 
 Use a [Cloudflare OAuth client](https://developers.cloudflare.com/fundamentals/oauth/create-an-oauth-client/) configured for the authorization code flow with PKCE, refresh tokens, and the loopback callback `http://127.0.0.1:8976/oauth/callback`. Select Account Settings Read.
 
-Set `CLOUDFLARE_CLIENT_ID` in a private, unshared Xcode scheme under **Run → Arguments → Environment Variables**. Keep the value out of source files, shared schemes, build settings, and app bundles. The app reads it at launch. Without it, sign-in is unavailable and Macflare skips session restoration.
+Set `CLOUDFLARE_CLIENT_ID` in a private, unshared Xcode scheme under **Run → Arguments → Environment Variables**. Keep the value out of source files, shared schemes, build settings, and app bundles. The app reads it at launch. An explicit client ID overrides the entire local registration, including its scopes.
 
-Launching from the Dock does not apply an Xcode scheme’s environment. For live verification, launch with the private environment configured.
+For Dock launches, place an owner-only `macflare/OAuth.local.json` in the app container’s Library/Application Support directory. Use a JSON object with a `clientID` string and an optional `readScopes` array of registered read scope strings. Never include tokens, client secrets or signing information. The app reads this file at startup, so replacing the app with another build using the same container preserves the registration. Keep it outside all checkouts. Missing or invalid configuration disables session restoration. Tests skip this file.
 
 ## Session Storage
 
@@ -21,13 +21,17 @@ Set `CLOUDFLARE_RESOURCE_SCOPES` in the same launch environment to request a spa
 | `tag.read` | Resource tags |
 | `zone.read` | Domains |
 | `dns.read` | DNS records |
-| `workers-scripts.read` | Workers and Durable Object namespaces |
+| `workers-scripts.metadata_read` | Workers and Durable Object namespaces |
 | `d1.read` | D1 databases |
 | `access-app.read` | Access applications |
 | `access-service-token.read` | Access service token metadata |
 
-Sign out and back in after changing permissions. Macflare ignores unsupported scopes and reports unavailable sources in the workspace.
+Use [Cloudflare’s OAuth scope catalog](https://developers.cloudflare.com/fundamentals/oauth/create-an-oauth-client/) to check the identifiers in the [inventory read list](../macflare/Services/API/InventoryPermissions.swift). Include only reads approved for your client. After updating the runtime file, reopen Macflare and choose **Update Access** in the account menu. Inventory Coverage also offers it when a requested read permission is missing. The existing session stays in place if consent is cancelled. A successful update starts a new scan. Scope suggestions are examples, as the API may also accept other grants. Roles, zone restrictions, plan availability, and endpoints without read-only OAuth access can still limit results.
 
 ## Verification
 
 Use the [offline fixture](../CONTRIBUTING.md) to inspect the workspace without an account. To check a live session, sign in, verify the expected accounts and authorized resources, then sign out. On a provisioned build, also quit and reopen the app before signing out to check restoration. An ad hoc build should reopen signed out. Keep account data and authorization details out of test reports.
+
+## Saving Tags
+
+Enable the optional **Tag Write** permission on the registered client. Keep `readScopes` read-only. When you save tags in Live mode, Macflare requests `tag.read` and `tag.write` alongside the configured reads if write access is missing. Cancelling leaves the existing session and preview intact. Subsequent access updates retain granted tag access. Cloudflare can still deny individual writes based on account or zone permissions.

@@ -110,6 +110,8 @@ The [pre-commit hook](.githooks/pre-commit) requires macOS `plutil`, Python 3, a
 
 SwiftFormat checks whitespace without rewriting files; SwiftLint checks a focused set of code issues. Formatting differences and lint errors block the commit; lint warnings remain visible without blocking. The hook never rewrites the working tree, updates the index, or changes bundle identifiers. A rejection leaves both staged and unstaged changes intact so you can correct the staged configuration deliberately. Run `python3 -B -u script/test-pre-commit.py` after changing the hook.
 
+Table preferences use iCloud key-value storage when the signed app has the corresponding entitlement. Provision this capability for the development App ID and keep signing overrides outside the repository. Only the build-variable form of the store identifier belongs in source control. Ad hoc builds restore preferences locally. OAuth tokens remain in the non-synchronizing Keychain on provisioned builds.
+
 Both configurations retain the original App Sandbox, incoming/outgoing networking, user-selected read-only file access, CloudKit/iCloud, and development push notification entitlements. The iCloud container identifier list is empty, and SwiftData retains its default CloudKit selection. These declarations do not establish working sync, push registration, or file import/export features. Debug alone disables library validation for injected code; Release retains library validation. Preserve the existing capability settings unless the maintainer requests a change.
 
 ## Project structure and conventions

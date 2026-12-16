@@ -15,6 +15,77 @@ struct ResourceTests {
                                  tags: ["env": "prod", "team": "edge"])
     private let second = Resource(id: .init(type: "dns_record", raw: "one"), name: "example.test", zone: "site", tags: [:])
 
+    @Test func earlierTagsRequireExplicitReviewAndCannotBeSavedLocally() throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: file) }
+        var edited = second
+        edited.tags = ["env": "prod"]
+        let changes = [ResourcePreview(original: second, updated: edited)]
+        try JSONEncoder().encode(changes).write(to: file)
+        var local = LocalResourceChanges()
+        try local.reload(from: file)
+        #expect(local.applying(to: [second]) == [second])
+        #expect(local.earlierTags(in: [second]).first?.updated == edited)
+        #expect(local.earlierTags(in: [edited]).isEmpty)
+        #expect(throws: CocoaError.self) { try local.save(changes, source: [second], to: file) }
+    }
+
+    @Test func sidebarValuesMatchExactlyAndCombineWithOtherFilters() {
+        let values = ResourceQuery("", tokens: [.value("dev"), .value("prod")])
+        #expect(values.matches(first, domain: ""))
+        #expect(!values.matches(second, domain: ""))
+        #expect(!ResourceQuery("", tokens: [.value("pro")]).matches(first, domain: ""))
+        #expect(!ResourceQuery("", tokens: [.value("prod"), .type("zone")]).matches(first, domain: ""))
+        var keyOnly = second
+        keyOnly.tags = ["dev": ""]
+        #expect(values.matches(keyOnly, domain: ""))
+    }
+
+    @Test func coverageOnlyRecommendsConsentForMissingRequestedReads() {
+        let issue = "Spectrum Application: access denied (16 listings)"
+        let scopes: Set<String> = ["zone-settings.read"]
+        #expect(CoverageSection.classify(issue, requested: scopes, granted: []) == .missing)
+        #expect(CoverageSection.classify(issue, requested: scopes, granted: scopes) == .restricted)
+        #expect(CoverageSection.classify(issue, requested: [], granted: []) == .restricted)
+        #expect(CoverageSection.classify(issue, requested: scopes, granted: nil) == .restricted)
+        #expect(CoverageSection.classify("Magic Site: feature not enabled", requested: scopes, granted: []) == .unavailable)
+        #expect(CoverageSection.classify("Logpush Job: access denied", requested: scopes, granted: []) == .readOnly)
+    }
+
+    @Test func inventoryAccessUsesOnlyReadGrants() {
+        let scopes = CloudflareOAuthConfig.resourceScopes
+        #expect(scopes.allSatisfy { $0.hasSuffix(".read") || $0.hasSuffix(".metadata_read") })
+        #expect(Set(scopes).count == scopes.count)
+        #expect(InventoryPermissions.suggestedScope(for: "Durable Object Namespace: access denied") == "workers-scripts.metadata_read")
+        #expect(InventoryPermissions.suggestedScope(for: "AI Gateway: access denied") == "aig.read")
+        #expect(InventoryPermissions.suggestedScope(for: "Access Group: access denied (3 listings)") == "access-group.read")
+        #expect(InventoryPermissions.suggestedScope(for: "Unknown: access denied") == nil)
+    }
+
+    @Test func combinedSearch() {
+        #expect(ResourceQuery("router ENV=prod type:worker tag:team").matches(first, domain: ""))
+        #expect(ResourceQuery("edge").matches(first, domain: ""))
+        #expect(!ResourceQuery("env=pro").matches(first, domain: ""))
+        #expect(!ResourceQuery("router team=platform").matches(first, domain: ""))
+        #expect(ResourceQuery("domain:example.test").matches(second, domain: "example.test"))
+        #expect(!ResourceQuery("domain:example.test").matches(first, domain: ""))
+        #expect(ResourceQuery("", tokens: [.type("worker"), .type("dns_record"), .tag("team")]).matches(first, domain: ""))
+        #expect(!ResourceQuery("", tokens: [.tag("env"), .tag("other")]).matches(first, domain: ""))
+    }
+
+    @Test func commonTagsAndTableIdentity() {
+        var other = second
+        other.tags = ["env": "prod", "team": "another"]
+        #expect(Resource.commonTags([first, other]) == ["env": "prod"])
+        other.tags = nil
+        #expect(Resource.commonTags([first, other]).isEmpty)
+        let left = InventoryRow(resource: first, section: .key("env"), domain: "")
+        let right = InventoryRow(resource: first, section: .key("team"), domain: "")
+        #expect(left.id != right.id)
+        #expect(left.id.id == right.id.id)
+        #expect(InventoryRow.defaults[visibility: "Tag Count"] == .hidden)
+    }
+
     @Test func filtersCombineAndReset() {
         var filter = ResourceFilter(name: "out", tag: "ENV=Prod", type: "worker", scope: .key("team"))
         #expect(filter.matches(first))
@@ -29,6 +100,30 @@ struct ResourceTests {
         #expect([first, second].filter(filter.matches).count == 2)
         filter.scope = .untagged
         #expect([first, second].filter(filter.matches) == [second])
+    }
+
+    @Test func groupByEnvironmentUsesValuesAndRetainsRowsWithoutTags() {
+        var production = first
+        production.tags = ["environment": "production", "project": "my-app"]
+        var development = second
+        development.tags = ["environment": "development"]
+        var empty = first
+        empty.tags = ["environment": ""]
+        var unknown = second
+        unknown.tags = nil
+        let rows = [production, development, empty, second, unknown]
+        let groups = ResourceGroup.sections(rows, by: .values("environment"))
+        #expect(groups.map(\.title) == ["Key Only", "Development", "Production", "No Environment Tag", "Tags Unknown"])
+        #expect(groups.flatMap(\.rows).count == rows.count)
+        for group in groups {
+            #expect(rows.filter(ResourceFilter(scope: group.id).matches) == group.rows)
+        }
+        #expect(ResourceGroup.sections(rows, by: .values("project")).first?.rows == [production])
+        #expect(production.tagLabel(for: "environment") == "Production")
+        #expect(production.tagLabel(for: "project") == "my-app")
+        #expect(empty.tagLabel(for: "environment") == "environment")
+        #expect(production.tagText.contains("environment=production"))
+        #expect(ResourceQuery("environment=production").matches(production, domain: ""))
     }
 
     @Test func keyGroupsIncludeMultiKeyRowsOncePerKey() {

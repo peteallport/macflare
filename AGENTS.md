@@ -1,12 +1,12 @@
 # macflare
 
-Macflare is a native macOS prototype for Cloudflare power users. It implements PKCE sign-in, read-only account loading, session refresh and sign-out. See `Docs/authentication.md` for registered-client setup and the distinction between build checks and live authentication.
+Macflare is a native macOS app for browsing Cloudflare resources and managing tags. See [authentication setup](Docs/authentication.md).
 
 ## Launching Macflare
 
-Default to `./script/build_and_run.sh` for interactive UI work on Apple silicon. It starts a separate fixture-only Swapify Debug session in the background. Keep its watcher running across edits. Saving a Swift view reloads it automatically. With the watcher stopped, use `./script/swapify.sh reload macflare/View/ResourceList.swift` with the actual changed view paths. Rebuild for model classes, signing, startup, or project changes. Never put live credentials in the reloadable build.
+For UI work on Apple silicon, run `./script/build_and_run.sh`. Keep the fixture-only Swapify watcher running across view edits. Rebuild for model classes, signing, startup, or project changes. Keep live credentials out of previews and retain sandboxing and hardened runtime in Release.
 
-Use `./script/build_and_run.sh --verify` from the active worktree for a signed Debug launch. Keep the same development signing identity across worktrees and use the single installed copy in `~/Applications`. Use `--build-only` for build checks. Keep signing overrides outside Git and supply OAuth settings at runtime only.
+Use `./script/build_and_run.sh --verify` for the single signed Debug copy in `~/Applications` and `--build-only` for checks. Reuse the signing identity across worktrees and keep overrides outside Git. Supply OAuth settings at runtime.
 
 ## Development baseline
 
@@ -14,7 +14,7 @@ Use `./script/build_and_run.sh --verify` from the active worktree for a signed D
 - Target macOS 14.0+ only. iOS and iPadOS are possible future work, not current supported destinations. Preserve existing capability declarations unless the maintainer requests changes, and distinguish declared permissions from implemented features.
 - Use Swift 6 with complete strict concurrency checking for the app and tests. Keep UI state on `@MainActor`, use actors for shared mutable state, and pass `Sendable` values across isolation boundaries. Do not bypass diagnostics without a documented safety invariant.
 - Use Swift Package Manager and commit intentional changes to `Package.resolved`. Inject is the sole third-party dependency and its integration is Debug-only.
-- Use Swift Testing for unit tests and XCTest for UI tests. SwiftData tests use in-memory stores. Verify Debug tests, a Release build, and the hook regression checks for baseline changes.
+- Use Swift Testing for unit tests and XCTest for UI tests. SwiftData tests use in-memory stores. Verify Debug tests, Release, and hooks. Guard new SDK APIs for CodeQL’s older Xcode toolchain.
 - Keep personal signing edits intact and unstaged. The pre-commit hook validates the index without modifying files or staging changes; never assume it scrubs signing values.
 - Run SwiftFormat in lint mode and SwiftLint with the checked-in configuration. Keep the hook read-only: never autoformat, auto-fix, or stage files during a commit. See `CONTRIBUTING.md` for tool versions and full checks.
 - Preserve human source creators and actual dates. New source files use `Created by Peter C. Allport`.
@@ -23,12 +23,15 @@ Use `./script/build_and_run.sh --verify` from the active worktree for a signed D
 
 ## Implementation
 
+- Preview stages changes. Save writes tags to Cloudflare. Label Mac-only actions explicitly and require typed confirmation for destructive bulk actions.
+- Use Cloudflare orange in both appearances. Show expected listing limits as **Partial Coverage** without a warning icon.
 - Prefer structs for value types; use reference types where identity is required, including SwiftData models.
-- Use typed `Decodable` models for API payloads when networking is implemented. Add `Hashable` when equality and collection semantics require it.
+- Use typed `Decodable` models for API payloads. Add `Hashable` when equality and collection semantics require it.
 - Prefer accessible SwiftUI views. Use AppKit for missing macOS integration and wrap it narrowly for SwiftUI.
 - Follow Apple's Human Interface Guidelines and Swift API Design Guidelines. Use clear names, focused functions, and documentation comments for public APIs or non-obvious behavior.
-- Keep the README and contributor guide aligned with actual behavior. Do not describe planned authentication, CloudKit, push, or file features as implemented.
-- Never log credentials or sensitive user data. Use the app’s own Data Protection Keychain group for saved sessions. Keep ad hoc sessions in memory and iCloud sync disabled.
+- Keep the README and contributor guide aligned with actual behavior. Distinguish provisioned capabilities from working features.
+- Never log credentials or sensitive user data. Use the app’s own Data Protection Keychain group for saved sessions. Keep ad hoc sessions in memory.
+- Enable iCloud key-value sync for table preferences and hashed, account-scoped selections only in builds provisioned with the iCloud key-value store entitlement. Keep preferences local in ad hoc builds and builds without that entitlement. Never sync credentials, resource contents, or search terms through iCloud.
 - Use Context7 for current library/API documentation and primary-source web documentation when needed.
 
 ## License

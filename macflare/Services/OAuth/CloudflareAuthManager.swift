@@ -50,6 +50,8 @@ final class CloudflareAuthManager {
         self.now = now
     }
 
+    var hasRegistration: Bool { configuration.isConfigured }
+
     var canRetrySession: Bool {
         !state.isAuthenticating && !state.isSignedIn && (token != nil || shouldRetryRestore)
     }
@@ -118,6 +120,67 @@ final class CloudflareAuthManager {
         )
     }
 
+    private(set) var updatingAccess = false
+    private(set) var accessRevision = 0
+
+    var requestedScopes: Set<String> { Set(configuration.scopes) }
+
+    var grantedScopes: Set<String>? {
+        token?.scope.map { Set($0.split(whereSeparator: \.isWhitespace).map(String.init)) }
+    }
+
+    var canWriteTags: Bool { grantedScopes?.contains("tag.write") == true }
+
+    private func authorize(_ expectedGeneration: Int, tagWrite: Bool = false) async throws -> AuthToken {
+        let pkce = PKCE()
+        let expectedState = PKCE.makeState()
+        let authURL = makeAuthorizationURL(pkce: pkce, state: expectedState, tagWrite: tagWrite)
+        let callback = try await authorizer.authorize(
+            url: authURL,
+            redirectURI: configuration.redirectURI
+        )
+        try checkGeneration(expectedGeneration)
+        let code = try authorizationCode(from: callback, expectedState: expectedState)
+        return try await exchange(code: code, verifier: pkce.codeVerifier)
+    }
+
+    /// Keep the working session until the replacement has been authorized,
+    /// checked against the selected account, and saved successfully.
+    func updateAccess(account: String, tagWrite: Bool = false) async {
+        guard state.isSignedIn, !updatingAccess, !isLoadingAccounts else { return }
+        updatingAccess = true
+        defer { updatingAccess = false }
+        let expected = generation
+        do {
+            let wantsTags = tagWrite || canWriteTags
+            let replacement = try await authorize(expected, tagWrite: wantsTags)
+            try checkGeneration(expected)
+            if wantsTags, replacement.scope?.split(separator: " ").contains("tag.write") != true {
+                accountError = "Cloudflare did not grant Tag Write. Check the OAuth client and account permissions."
+                return
+            }
+            let client = CloudflareAPIClient(tokenProvider: { replacement.accessToken },
+                                             session: urlSession, baseURL: configuration.apiBaseURL)
+            let available = try await client.loadAccounts()
+            try checkGeneration(expected)
+            guard available.contains(where: { $0.id == account }) else {
+                accountError = "The selected account isn’t available with this authorization."
+                return
+            }
+            try keychain?.save(replacement)
+            beginNewGeneration()
+            token = replacement
+            accountError = nil
+            accounts = available
+            needsTokenPersistence = false
+            sessionNotice = nil
+            accessRevision += 1
+        } catch {
+            guard generation == expected, !(error is CancellationError), error as? OAuthError != .userCancelled else { return }
+            accountError = "Couldn’t update access. " + error.localizedDescription
+        }
+    }
+
     func signIn() async {
         guard !state.isAuthenticating, !state.isSignedIn else { return }
         guard configuration.isConfigured else {
@@ -133,16 +196,7 @@ final class CloudflareAuthManager {
         sessionNotice = nil
         shouldRetryRestore = false
         do {
-            let pkce = PKCE()
-            let expectedState = PKCE.makeState()
-            let authURL = makeAuthorizationURL(pkce: pkce, state: expectedState)
-            let callback = try await authorizer.authorize(
-                url: authURL,
-                redirectURI: configuration.redirectURI
-            )
-            try checkGeneration(expectedGeneration)
-            let code = try authorizationCode(from: callback, expectedState: expectedState)
-            let newToken = try await exchange(code: code, verifier: pkce.codeVerifier)
+            let newToken = try await authorize(expectedGeneration)
             try checkGeneration(expectedGeneration)
             try keychain?.save(newToken)
             if keychain == nil {
@@ -196,7 +250,7 @@ final class CloudflareAuthManager {
             }
         } catch {
             guard generation == expectedGeneration else { return }
-            let message = "Signed out of MacFlare. Cloudflare session revocation could not be confirmed; you can revoke MacFlare in Cloudflare's Authorized Apps settings."
+            let message = "Signed out of Macflare. Cloudflare session revocation could not be confirmed; you can revoke Macflare in Cloudflare's Authorized Apps settings."
             sessionNotice = [sessionNotice, message].compactMap { $0 }.joined(separator: " ")
         }
     }
@@ -293,7 +347,7 @@ final class CloudflareAuthManager {
             needsTokenPersistence = false
         } catch {
             needsTokenPersistence = true
-            sessionNotice = "Your refreshed session could not be saved. Keep MacFlare open and refresh accounts to retry before relaunching. \(error.localizedDescription)"
+            sessionNotice = "Your refreshed session could not be saved. Keep Macflare open and refresh accounts to retry before relaunching. \(error.localizedDescription)"
         }
     }
 
@@ -335,13 +389,17 @@ final class CloudflareAuthManager {
 
     // MARK: - Requests and callback validation
 
-    private func makeAuthorizationURL(pkce: PKCE, state: String) -> URL {
+    private func makeAuthorizationURL(pkce: PKCE, state: String, tagWrite: Bool) -> URL {
+        var scopes = configuration.scopes
+        if tagWrite {
+            for scope in ["tag.read", "tag.write"] where !scopes.contains(scope) { scopes.append(scope) }
+        }
         var components = URLComponents(url: configuration.authorizationEndpoint, resolvingAgainstBaseURL: false)!
         components.queryItems = [
             URLQueryItem(name: "response_type", value: "code"),
             URLQueryItem(name: "client_id", value: configuration.clientID),
             URLQueryItem(name: "redirect_uri", value: configuration.redirectURI),
-            URLQueryItem(name: "scope", value: configuration.scopeString),
+            URLQueryItem(name: "scope", value: scopes.joined(separator: " ")),
             URLQueryItem(name: "state", value: state),
             URLQueryItem(name: "code_challenge", value: pkce.codeChallenge),
             URLQueryItem(name: "code_challenge_method", value: pkce.method),
@@ -396,7 +454,7 @@ final class CloudflareAuthManager {
             accessToken: refreshed.accessToken,
             refreshToken: refreshed.refreshToken ?? refreshToken,
             tokenType: refreshed.tokenType,
-            scope: refreshed.scope,
+            scope: refreshed.scope ?? token?.scope,
             expiresAt: refreshed.expiresAt
         )
     }
@@ -410,7 +468,7 @@ final class CloudflareAuthManager {
             let code = (try? JSONDecoder().decode(TokenError.self, from: data))?.error
             if code == "invalid_grant" { throw OAuthError.invalidGrant }
             if code == "invalid_client" {
-                throw OAuthError.server("Cloudflare rejected MacFlare's OAuth client configuration. Check the registered client ID and redirect URI.")
+                throw OAuthError.server("Cloudflare rejected Macflare's OAuth client configuration. Check the registered client ID and redirect URI.")
             }
             throw OAuthError.server("Cloudflare could not refresh or create your session (status \(http.statusCode)). Please retry.")
         }

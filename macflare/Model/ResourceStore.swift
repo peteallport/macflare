@@ -53,6 +53,17 @@ final class ResourceStore {
         retrySeconds = 300
     }
 
+    func applyConfirmedTags(_ changes: [Resource.ID: [String: String]], account: String) {
+        guard current == account, let snapshot, !changes.isEmpty else { return }
+        var rows = snapshot.resources
+        for index in rows.indices {
+            if let tags = changes[rows[index].id] { rows[index].tags = tags }
+        }
+        let confirmed = InventorySnapshot(resources: rows, issues: snapshot.issues, updated: snapshot.updated)
+        cache[account] = confirmed
+        self.snapshot = confirmed
+    }
+
     func refresh(_ load: (String) async throws -> InventorySnapshot) async {
         guard let account = current, !Task.isCancelled else { return }
         let id = UUID()

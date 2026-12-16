@@ -25,6 +25,7 @@ struct CloudflareAccount: Decodable, Identifiable, Hashable, Sendable {
 enum CloudflareAPIError: Error, LocalizedError, Equatable {
     case unauthorized
     case forbidden
+    case featureDisabled
     case planUnavailable
     case httpStatus(Int)
     case invalidResponse
@@ -33,6 +34,7 @@ enum CloudflareAPIError: Error, LocalizedError, Equatable {
         switch self {
         case .unauthorized:
             return "Cloudflare rejected your session. Please sign in again."
+        case .featureDisabled: return "This feature is not enabled."
         case .planUnavailable: return "This product is unavailable on the current plan."
         case .forbidden:
             return "Cloudflare denied access to your accounts. Check the app's Account Settings Read (account-settings.read) permission and your account access, then retry."
@@ -116,27 +118,37 @@ struct CloudflareAPIClient {
     }
 
     func inventory(account: String, name: String? = nil, preview: (@MainActor @Sendable (InventorySnapshot) -> Void)? = nil) async throws -> InventorySnapshot {
-        let inventory = ResourceInventory { path, query in
+        let inventory = resourceInventory
+        if let name { return try await inventory.expanded(account: account, name: name, preview: preview) }
+        return try await inventory.load(account: account)
+    }
+
+    var resourceInventory: ResourceInventory {
+        ResourceInventory { path, query in
             var components = URLComponents(url: baseURL.appendingPathComponent(path), resolvingAgainstBaseURL: false)!
             components.queryItems = query.isEmpty ? nil : query
             guard let url = components.url else { throw CloudflareAPIError.invalidResponse }
             return try await get(url, resource: true)
         }
-        if let name { return try await inventory.expanded(account: account, name: name, preview: preview) }
-        return try await inventory.load(account: account)
     }
 
     private func get(_ url: URL, resource: Bool = false) async throws -> Data {
+        try await send(URLRequest(url: url), resource: resource)
+    }
+
+    func send(_ request: URLRequest, resource: Bool) async throws -> Data {
+        guard let url = request.url, url.scheme == baseURL.scheme, url.host == baseURL.host,
+              url.port == baseURL.port else { throw CloudflareAPIError.invalidResponse }
         var bearer = try await tokenProvider()
         for attempt in 0 ... 1 {
             do {
-                return try await read(url, bearer: bearer)
+                return try await perform(request, bearer: bearer)
             } catch CloudflareAPIError.unauthorized {
                 // A product API can return 401 for a missing grant. Only refresh or
                 // expire the session if the account endpoint rejects that same bearer.
                 if resource {
                     do {
-                        _ = try await read(accountsURL(page: 1), bearer: bearer)
+                        _ = try await perform(URLRequest(url: accountsURL(page: 1)), bearer: bearer)
                         throw CloudflareAPIError.forbidden
                     } catch CloudflareAPIError.unauthorized {
                         // Both endpoints rejected the credential.
@@ -154,9 +166,11 @@ struct CloudflareAPIClient {
         throw CloudflareAPIError.unauthorized
     }
 
-    private func read(_ url: URL, bearer: String) async throws -> Data {
+    private func perform(_ source: URLRequest, bearer: String) async throws -> Data {
         try Task.checkCancellation()
-        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)
+        guard let url = source.url else { throw CloudflareAPIError.invalidResponse }
+        var request = source
+        request.cachePolicy = .reloadIgnoringLocalCacheData
         request.timeoutInterval = 30
         request.setValue("Bearer \(bearer)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
@@ -168,13 +182,29 @@ struct CloudflareAPIClient {
         }
         if [400, 403].contains(http.statusCode) {
             struct Denial: Decodable {
-                struct Reason: Decodable { let message: String }
+                struct Reason: Decodable {
+                    let code: Int?
+                    let message: String
+                }
                 let errors: [Reason]
             }
-            if let body = try? JSONDecoder().decode(Denial.self, from: data),
-               body.errors.contains(where: { $0.message.hasPrefix("Plan level does not allow") || $0.message.hasPrefix("No quota has been allocated") }) {
-                throw CloudflareAPIError.planUnavailable
+            let reasons = (try? JSONDecoder().decode(Denial.self, from: data))?.errors ?? []
+            for reason in reasons {
+                if url.path.hasSuffix("/magic/sites"), reason.code == 1101,
+                   reason.message.localizedCaseInsensitiveContains("not enabled") {
+                    throw CloudflareAPIError.featureDisabled
+                }
+                if url.path.hasSuffix("/workers/dispatch/namespaces"), reason.code == 10121,
+                   reason.message.localizedCaseInsensitiveContains("purchase") {
+                    throw CloudflareAPIError.planUnavailable
+                }
+                if reason.message.hasPrefix("Plan level does not allow") || reason.message.hasPrefix("No quota has been allocated") {
+                    throw CloudflareAPIError.planUnavailable
+                }
             }
+        }
+        if request.httpMethod == "DELETE", http.statusCode != 204, (200 ..< 300).contains(http.statusCode) {
+            throw CloudflareAPIError.invalidResponse
         }
         switch http.statusCode {
         case 200 ..< 300: return data

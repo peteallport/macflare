@@ -157,3 +157,16 @@ buildServer.json
 # Local Python validation caches
 __pycache__/
 *.pyc
+
+# Private registration, distribution and signing material
+OAuth.local.json
+Identities.local.json
+Signing.xcconfig
+*.p8
+*.cer
+*.cert
+*.crt
+*.pfx
+*.pem
+*.keychain-db
+AuthKey_*

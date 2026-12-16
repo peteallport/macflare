@@ -15,6 +15,11 @@ spec.loader.exec_module(hooks)
 secret = 'gh' + 'p_' + 'AbC123dEf456GhI789jKl012MnO345pQr678sT'
 synthetic_id = 'a3' * 16
 cases = [
+    ('OAuth.local.json', '{}', 'private-file'),
+    ('Config/Identities.local.json', '{}', 'private-file'),
+    ('Config/Signing.xcconfig', '// private', 'private-file'),
+    ('AuthKey_example.p8', 'example', 'private-file'),
+    ('development.cer', 'example', 'private-file'),
     ('notes.txt', 'token=' + secret, 'github-pat'),
     ('notes.txt', 'token=' + secret + ' # gitleaks:allow', 'github-pat'),
     ('.swapify/session.json', '{}', 'private-file'),
@@ -28,6 +33,8 @@ cases = [
     ('Config/Build.xcconfig', 'PRODUCT_BUNDLE_IDENTIFIER = org.example.personal', 'private-build-identity'),
     ('Config/Build.xcconfig', 'DEVELOPMENT_TEAM[config=Debug] = SAMPLE', 'private-build-identity'),
     ('Config/Build.xcconfig', 'APP_KEYCHAIN_SERVICE = org.example.personal', 'private-build-identity'),
+    ('App.entitlements', '<key>com.apple.developer.ubiquity-kvstore-identifier</key>'
+                         '<string>sample.example</string>', 'private-icloud-identity'),
     ('App.entitlements', '<key>keychain-access-groups</key><array/>', 'private-keychain-entitlement'),
     ('macflare/Store.swift', 'let service: String = "org.example.sample"', 'literal-keychain-identity'),
     ('macflare/Store.swift', 'let query = [kSecAttrService as String: "sample"]', 'literal-keychain-identity'),

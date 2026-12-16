@@ -42,11 +42,35 @@ extension Resource {
     var canPreviewTags: Bool { !tagOnly && tags != nil && ProductSource.taggable.contains(id.type) }
 }
 
+/// Keep the sheet scoped to its original targets if the selection changes during a refresh.
+struct TagEditRequest: Identifiable {
+    let id = UUID()
+    let targets: Set<Resource.ID>
+    let operation: TagOperation
+
+    init(rows: [Resource], key: String? = nil) {
+        targets = Set(rows.map(\.id))
+        if rows.count == 1, let key, let value = rows.first?.tags?[key] {
+            operation = TagOperation(key: key, value: value)
+        } else {
+            operation = TagOperation()
+        }
+    }
+}
+
 struct TagEditor: View {
     let rows: [Resource]
-    let apply: ([TagChange]) -> Void
+    let live: Bool
+    let apply: ([TagChange], Bool) -> Void
     @Environment(\.dismiss) private var dismiss
-    @State private var operation = TagOperation()
+    @State private var operation: TagOperation
+
+    init(rows: [Resource], operation: TagOperation, live: Bool, apply: @escaping ([TagChange], Bool) -> Void) {
+        self.rows = rows
+        self.live = live
+        self.apply = apply
+        _operation = State(initialValue: operation)
+    }
 
     var body: some View {
         let changes = operation.changes(for: rows)
@@ -58,30 +82,27 @@ struct TagEditor: View {
                 Spacer()
                 Text("\(rows.count) selected").foregroundStyle(.secondary)
             }
-            Picker("Action", selection: $operation.removing) {
-                Text("Add or Update").tag(false)
-                Text("Remove").tag(true)
-            }
-            .pickerStyle(.segmented).labelsHidden()
-            HStack {
-                TextField("Tag Key", text: $operation.key)
-                if !keys.isEmpty {
-                    Menu("Existing Keys") {
-                        ForEach(keys, id: \.self) { key in
-                            Button(key) {
-                                operation.key = key
-                                operation.value = rows.count == 1 ? rows.first?.tags?[key] ?? "" : ""
-                            }
-                        }
+            Form {
+                Picker("Action", selection: $operation.removing) {
+                    Text("Add or Update").tag(false)
+                    Text("Remove").tag(true)
+                }.pickerStyle(.segmented)
+                suggestionField("Tag Key", text: $operation.key, options: keys)
+                    .onChange(of: operation.key) { previous, current in
+                        guard rows.count == 1, let tags = rows.first?.tags,
+                              operation.value.isEmpty || operation.value == tags[previous] else { return }
+                        operation.value = tags[current] ?? ""
                     }
-                    .fixedSize()
+                if !operation.removing {
+                    let values = Set(rows.compactMap { $0.tags?[operation.key] }).sorted()
+                    suggestionField("Value (Optional)", text: $operation.value, options: values)
                 }
             }
-            if !operation.removing {
-                TextField("Value (Optional)", text: $operation.value)
-            }
+            .formStyle(.grouped)
+            .scrollContentBackground(.hidden)
+            .frame(height: operation.removing ? 122 : 164)
             if let validation = operation.validation, !operation.key.isEmpty {
-                Text(validation).foregroundStyle(.orange)
+                Text(validation).foregroundStyle(.red)
             }
             if skipped > 0 {
                 Text("\(skipped) skipped because the resource or its tag support could not be verified.")
@@ -98,6 +119,8 @@ struct TagEditor: View {
                         Text(description(change.original.tags?[operation.key])).foregroundStyle(.secondary)
                         Image(systemName: "arrow.right").foregroundStyle(.secondary)
                         Text(description(change.tags[operation.key]))
+                        Image(systemName: operation.removing ? "minus.circle" : change.original.tags?[operation.key] == nil ? "plus.circle" : "pencil.circle")
+                            .foregroundStyle(operation.removing ? Color.red : Color.primary)
                     }
                     .lineLimit(1)
                 }
@@ -109,23 +132,44 @@ struct TagEditor: View {
                 }
             }
             .frame(minHeight: 110, idealHeight: 170)
-            Text("Preview only. Changes stay in this window and are never sent to Cloudflare.")
+            Text(live ? "Save updates tags in Cloudflare. You may be asked to allow Tag Write." : "Preview only. Open a live account to save tags.")
                 .font(.callout).foregroundStyle(.secondary)
             HStack {
-                Spacer()
-                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
-                Button("Preview Changes (\(changes.count))") {
-                    apply(changes)
+                Text("\(changes.count) Changes").foregroundStyle(.secondary)
+                ChangeButtons(disabled: changes.isEmpty, canSave: live) { save in
+                    guard !changes.isEmpty else { return }
+                    apply(changes, save)
                     dismiss()
                 }
-                .keyboardShortcut(.defaultAction)
-                .disabled(changes.isEmpty)
             }
         }
         .textFieldStyle(.roundedBorder)
         .monospacedDigit()
         .padding(20)
-        .frame(width: 520)
+        .frame(minWidth: 460, idealWidth: 540, maxWidth: 850, minHeight: 480, idealHeight: 540, maxHeight: 820)
+    }
+
+    @ViewBuilder private func suggestionField(_ title: String, text: Binding<String>, options: [String]) -> some View {
+        let query = text.wrappedValue
+        // A prefilled or accepted completion should not reopen the suggestion menu on focus.
+        let matches = options.contains(query) ? [] : options.filter {
+            !$0.isEmpty && (query.isEmpty || $0.localizedCaseInsensitiveContains(query))
+        }
+        if #available(macOS 15, *) {
+            TextField(title, text: text)
+                .textInputSuggestions {
+                    ForEach(matches, id: \.self) { Text($0).textInputCompletion($0) }
+                }
+        } else {
+            HStack {
+                TextField(title, text: text)
+                if !matches.isEmpty {
+                    Menu("Suggestions") {
+                        ForEach(matches, id: \.self) { value in Button(value) { text.wrappedValue = value } }
+                    }.fixedSize()
+                }
+            }
+        }
     }
 
     private func description(_ value: String?) -> String {
