@@ -11,53 +11,160 @@ struct ResourceWorkspace: View {
     let account: String
     let store: ResourceStore
     var frozen = false
+    var remember = false
+    var access: CloudflareAuthManager?
     let load: @MainActor (String) async throws -> InventorySnapshot
     @Environment(\.scenePhase) private var phase
     @State private var filter = ResourceFilter()
-    @State private var grouped = false
+    @State private var saved = SavedRows()
     @State private var selection = Set<ResourceSelection>()
-    @State private var editing = false
-    @State private var proposals: [Resource.ID: TagChange] = [:]
+    @State private var editing: TagEditRequest?
+    @State private var batch: ResourceBatch?
+    @State private var proposals: [Resource.ID: ResourcePreview] = [:]
     @State private var invalidated = false
-    @State private var sort = ResourceSort.name
-    @State private var inspector = false
+    @State private var local = LocalResourceChanges()
+    @State private var storageError = false
+    @State private var restoring = false
+    @State private var search = ""
+    @State private var tokens: [SearchToken] = []
+    @State private var searching = false
+    @AppStorage("inventoryColumns") private var columns = InventoryRow.defaults
+    @AppStorage("compactRows") private var compact = false
+    @AppStorage("alternateRows") private var alternate = true
+    @AppStorage("debug.showTagKeys") private var showKeys = true
+    @State private var inspector = true
+    @State private var sidebarWidth = WorkspacePanel.sidebar.preferredWidth()
+    @State private var inspectorWidth = WorkspacePanel.inspector.preferredWidth()
     @State private var revision = 0
 
-    var body: some View {
-        let original = store.resources(for: account)
-        let rows = proposals.isEmpty ? original : original.map { item in
-            var row = item
-            if let proposed = proposals[item.id], proposed.original.tags == item.tags, item.canPreviewTags {
-                row.tags = proposed.tags
+    private var changesURL: URL {
+        URL.applicationSupportDirectory.appending(path: "LocalChanges")
+            .appendingPathComponent(SavedRows.key(account).replacingOccurrences(of: "/", with: "_") + ".json")
+    }
+
+    private func commitPreview(_ pending: [ResourcePreview]) {
+        guard !pending.isEmpty else { return }
+        do {
+            try local.save(pending, source: store.resources(for: account), to: changesURL)
+            for change in pending { proposals.removeValue(forKey: change.original.id) }
+            if filter.scope != .all, pending.contains(where: { change in
+                guard let updated = change.updated else { return false }
+                return filter.matches(change.original) && !filter.matches(updated)
+            }) {
+                filter.scope = .all
             }
-            return row
+            invalidated = false
+        } catch {
+            storageError = true
+        }
+    }
+
+    private func preview(_ changes: [ResourcePreview], original: [Resource], save: Bool) {
+        let source = Dictionary(uniqueKeysWithValues: original.map { ($0.id, $0) })
+        for change in changes {
+            guard let row = source[change.original.id] else { continue }
+            proposals[row.id] = row == change.updated ? nil : ResourcePreview(original: row, updated: change.updated)
+        }
+        if save { commitPreview(changes.compactMap { proposals[$0.original.id] }) }
+    }
+
+    private func clearSearch() {
+        search = ""
+        tokens = []
+    }
+
+    private func resetLayout() {
+        columns = InventoryRow.defaults
+        compact = false
+        alternate = true
+        saved.setGrouping(.none, account: account)
+    }
+
+    private func suggestions(types: [String], keys: [String]) -> [SearchToken] {
+        func matches(_ token: SearchToken) -> Bool {
+            !tokens.contains(token) && (search.isEmpty || token.title.localizedCaseInsensitiveContains(search))
+        }
+        let suggestedTypes = types.map(SearchToken.type).filter(matches)
+        let suggestedKeys = keys.map(SearchToken.tag).filter(matches)
+        let typeCount = max(4, 8 - suggestedKeys.count)
+        let keyCount = max(4, 8 - suggestedTypes.count)
+        return Array(suggestedTypes.prefix(typeCount)) + suggestedKeys.prefix(keyCount)
+    }
+
+    private func restoreSelection(from preferences: SavedRows, rows: [Resource], grouping: ResourceGrouping) {
+        let restored = preferences.restore(rows, by: grouping, account: account)
+        if selection != restored { selection = restored }
+    }
+
+    var body: some View {
+        let original = local.applying(to: store.resources(for: account))
+        let rows = proposals.isEmpty ? original : original.compactMap { item -> Resource? in
+            guard let proposed = proposals[item.id], proposed.original == item else { return item }
+            return proposed.updated
         }
         let domains = rows.filter { $0.id.type == "zone" }
-        let visible = sort.sorted(rows.filter(filter.matches))
+        let names = Dictionary(domains.map { ($0.id.raw, $0.name) }, uniquingKeysWith: { first, _ in first })
+        let query = ResourceQuery(search, tokens: tokens)
+        let visible = rows.filter { row in
+            @MainActor func matches(_ candidate: Resource) -> Bool {
+                filter.matches(candidate) && query.matches(candidate, domain: names[candidate.zone ?? ""] ?? "")
+            }
+            return matches(row) || proposals[row.id].map { matches($0.original) } == true
+        }
+        let types = Set(rows.map(\.id.type)).sorted()
+        let keys = Set(rows.flatMap(\.keys)).sorted()
+        let grouping = saved.resolvedGrouping(keys: keys, account: account)
+        let groupChoice = Binding(get: { grouping }, set: { saved.setGrouping($0, account: account) })
+        let selectedRows = Binding(get: { selection }, set: { newValue in
+            guard newValue != selection else { return }
+            if !newValue.isEmpty, !inspector { inspector = true }
+            selection = newValue
+            saved.select(newValue, account: account)
+        })
+        // Restore only incoming preferences. A local selection already belongs to the table.
+        let preferences = Binding(get: { saved }, set: { incoming in
+            saved = incoming
+            restoreSelection(from: incoming, rows: visible, grouping: incoming.resolvedGrouping(keys: keys, account: account))
+        })
         let ids = Set(selection.map(\.id))
         let selected = visible.filter { ids.contains($0.id) }
         NavigationSplitView {
-            ResourceSidebar(rows: rows, scope: $filter.scope)
-                .navigationSplitViewColumnWidth(min: 155, ideal: 210, max: 360)
+            ResourceSidebar(rows: rows, tokens: $tokens)
+                .navigationSplitViewColumnWidth(min: 155, ideal: sidebarWidth, max: 360)
+                .background { WorkspacePanel.sidebar.trackWidth($sidebarWidth) }
         } detail: {
             VStack(spacing: 0) {
-                ResourceControls(filter: $filter, grouped: $grouped, types: Set(rows.map(\.id.type)).sorted())
-                Divider()
                 if !proposals.isEmpty || invalidated {
                     HStack {
-                        Label("Local Preview · \(proposals.count) Resources", systemImage: "pencil.circle")
+                        Label("Preview · \(proposals.count)", systemImage: "pencil.circle")
                         if invalidated { Text("Source changed. Conflicting edits were discarded.").font(.caption) }
                         Spacer()
-                        Button("Discard Preview") { proposals.removeAll(); invalidated = false }
+                        Button("Discard Changes") { proposals.removeAll(); invalidated = false }
+                        Button("Save") { commitPreview(Array(proposals.values)) }
+                            .buttonStyle(.borderedProminent)
+                            .keyboardShortcut("s")
+                            .help("Save changes on this Mac only")
+                            .disabled(proposals.isEmpty)
                     }
-                    .padding(10).background(.orange.opacity(0.12))
+                    .padding(.horizontal, 12).padding(.vertical, 8).background(.tint.opacity(0.12))
+                } else if !local.entries.isEmpty {
+                    HStack {
+                        Label("Saved on This Mac", systemImage: "internaldrive")
+                        Spacer()
+                        Button("Restore Cloudflare Data") { restoring = true }
+                    }
+                    .padding(.horizontal, 12).padding(.vertical, 8)
                 }
-                ResourceList(rows: visible, grouped: grouped, selection: $selection, sort: $sort,
-                             proposed: Set(proposals.keys), showInspector: { inspector = true })
+                ResourceList(rows: visible, domains: names, grouping: grouping, selection: selectedRows, columns: $columns,
+                             proposed: Set(proposals.keys), showInspector: { inspector = true },
+                             editTags: { row, key in editing = TagEditRequest(rows: [row], key: key) },
+                             review: { batch = $0 }, manageTags: { editing = TagEditRequest(rows: $0) }, compact: compact)
                     .overlay {
                         if visible.isEmpty {
                             if store.refreshing && store.snapshot == nil {
-                                ProgressView("Loading resources…")
+                                ProgressView("Loading resources")
+                            } else if rows.isEmpty, !proposals.isEmpty || !local.entries.isEmpty {
+                                ContentUnavailableView("No Resources to Show", systemImage: "tray")
                             } else if rows.isEmpty,
                                       store.snapshot?.issues.contains(where: { $0.hasSuffix("access denied") }) == true {
                                 ContentUnavailableView {
@@ -66,68 +173,91 @@ struct ResourceWorkspace: View {
                                     Text("Check your registered read permissions and sign in again.")
                                 }
                             } else if store.refreshing {
-                                ProgressView("Checking more resource types…")
-                            } else if filter != ResourceFilter() {
-                                ContentUnavailableView("No Matches", systemImage: "magnifyingglass")
+                                ProgressView("Checking more resource types")
+                            } else if !search.isEmpty || !tokens.isEmpty || filter != ResourceFilter() {
+                                ContentUnavailableView {
+                                    Label("No Matches", systemImage: "magnifyingglass")
+                                } actions: {
+                                    if !search.isEmpty || !tokens.isEmpty {
+                                        Button("Clear Search", action: clearSearch)
+                                    } else {
+                                        Button("Show All Resources") { filter = ResourceFilter() }
+                                    }
+                                }
                             } else if store.failure != nil || store.snapshot?.issues.isEmpty == false {
                                 ContentUnavailableView("Resources Unavailable", systemImage: "exclamationmark.cloud",
                                                        description: Text("Check coverage and the OAuth client’s read permissions."))
                             } else {
-                                ContentUnavailableView("No Resources Found", systemImage: "tray")
+                                ContentUnavailableView {
+                                    Label("No Resources Found", systemImage: "tray")
+                                } actions: {
+                                    if !frozen { Button("Refresh Resources") { revision += 1 } }
+                                }
                             }
                         }
                     }
                 Divider()
-                ResourceStatus(store: store, count: visible.count, frozen: frozen, selectionCount: selected.count) { type in
-                    filter = ResourceFilter(type: type)
+                ResourceStatus(store: store, count: visible.count, frozen: frozen, selectionCount: selected.count,
+                               account: account, access: access) { type in
+                    filter.scope = .all
+                    search = ""
+                    tokens = [.type(type)]
                 }
             }
-            .navigationTitle("Resources")
+            .modifier(ResourceHeader())
             .inspector(isPresented: $inspector) {
-                ResourceInspector(rows: selected, edit: { editing = true })
-                    .inspectorColumnWidth(min: 230, ideal: 280, max: 440)
+                ResourceInspector(rows: selected, domains: names, edit: { editing = TagEditRequest(rows: selected) })
+                    .inspectorColumnWidth(min: 230, ideal: inspectorWidth, max: 440)
+                    .background { WorkspacePanel.inspector.trackWidth($inspectorWidth) }
             }
+            .searchable(text: $search, tokens: $tokens, isPresented: $searching, placement: .toolbar,
+                        prompt: "Search Resources") { Text($0.title) }
+            .searchSuggestions {
+                ForEach(suggestions(types: types, keys: keys)) { suggestion in
+                    Text(suggestion.title).searchCompletion(suggestion)
+                }
+            }
+            .focusedSceneValue(\.findResource, { searching = true })
+            .focusedSceneValue(\.resourceActions, ResourceActions(
+                copy: selected.isEmpty ? nil : { ResourceClipboard.copyRows(selected) },
+                grouping: groupChoice, keys: keys, inspector: $inspector, reset: resetLayout
+            ))
+            // The window owns the toolbar identity across sign-in. Changing it
+            // while AppKit assembles navigation items can invalidate minSize.
             .toolbar {
-                ToolbarItem {
-                    Picker("Domains", selection: $filter.domain) {
-                        Text("All Domains").tag(String?.none)
-                        if let domain = filter.domain, !domains.contains(where: { $0.id.raw == domain }) {
-                            Text("Saved Domain").tag(Optional(domain))
-                        }
-                        ForEach(domains) { domain in
-                            Text(domain.name).tag(Optional(domain.id.raw))
-                        }
-                    }
-                    .labelsHidden()
-                    .help("Limit results to a zone and its resources")
-                    .disabled(domains.isEmpty && filter.domain == nil)
-                }
-                ToolbarItem {
-                    Button("Manage Tags", systemImage: "tag") { editing = true }
-                        .help("Manage Tags")
-                        .disabled(!selected.contains(where: \.canPreviewTags))
-                        .keyboardShortcut("t", modifiers: [.command, .shift])
-                }
-                if !frozen {
-                    ToolbarItem {
-                        Button("Refresh Resources", systemImage: "arrow.clockwise") { revision += 1 }
-                            .keyboardShortcut("r")
-                            .disabled(store.refreshing)
-                    }
-                }
-                ToolbarItem {
-                    Button("Inspector", systemImage: "sidebar.right") { inspector.toggle() }
-                        .keyboardShortcut("i", modifiers: [.command, .option])
-                }
+                ResourceFiltersToolbar(domains: domains, names: names, types: types, keys: keys,
+                                       filter: $filter, tokens: $tokens, search: $search)
+                ResourceLayoutToolbar(groupChoice: groupChoice, keys: keys, compact: $compact,
+                                      alternate: $alternate, showKeys: $showKeys, columns: $columns,
+                                      resetLayout: resetLayout)
+                ResourceActionsToolbar(selected: selected, frozen: frozen, refreshing: store.refreshing,
+                                       batch: $batch, editing: $editing, inspector: $inspector,
+                                       refresh: { revision += 1 })
             }
         }
-        .sheet(isPresented: $editing) {
-            TagEditor(rows: selected) { changes in
-                let source = Dictionary(uniqueKeysWithValues: original.map { ($0.id, $0) })
-                for change in changes {
-                    guard let row = source[change.id] else { continue }
-                    proposals[change.id] = row.tags == change.tags ? nil : TagChange(original: row, tags: change.tags)
-                }
+        .sheet(item: $editing) { request in
+            TagEditor(rows: rows.filter { request.targets.contains($0.id) }, operation: request.operation) { changes, save in
+                preview(changes.map { change in
+                    var updated = change.original
+                    updated.tags = change.tags
+                    return ResourcePreview(original: change.original, updated: updated)
+                }, original: original, save: save)
+            }
+        }
+        .sheet(item: $batch) { request in
+            ResourceBatchSheet(batch: request, resources: rows) { changes, save in
+                preview(changes, original: original, save: save)
+            }
+        }
+        .alert("Couldn’t Update Local Changes", isPresented: $storageError) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("Check the current resources and try again. Cloudflare is unchanged.")
+        }
+        .confirmationDialog("Remove saved changes for this account from this Mac?", isPresented: $restoring, titleVisibility: .visible) {
+            Button("Remove Local Changes", role: .destructive) {
+                do { try local.clear(at: changesURL) }
+                catch { storageError = true }
             }
         }
         .onChange(of: original) { _, current in
@@ -135,24 +265,30 @@ struct ResourceWorkspace: View {
             let source = Dictionary(uniqueKeysWithValues: current.map { ($0.id, $0) })
             let previous = proposals.count
             proposals = proposals.filter { id, proposal in
-                source[id]?.tags == proposal.original.tags && source[id]?.canPreviewTags == true
+                source[id] == proposal.original
             }
             if proposals.count < previous { invalidated = true }
         }
-        .onChange(of: grouped) { selection.removeAll() }
+        .modifier(TablePreference(key: "table.columns", value: $columns, enabled: remember))
+        .modifier(TablePreference(key: "table.compact", value: $compact, enabled: remember))
+        .modifier(TablePreference(key: "table.alternate", value: $alternate, enabled: remember))
+        .modifier(TablePreference(key: "table.inspector", value: $inspector, enabled: remember))
+        .modifier(TablePreference(key: WorkspacePanel.sidebar.key, value: $sidebarWidth, enabled: remember))
+        .modifier(TablePreference(key: WorkspacePanel.inspector.key, value: $inspectorWidth, enabled: remember))
+        .modifier(TablePreference(key: SavedRows.key(account), value: preferences, enabled: remember))
         .onChange(of: filter.domain) {
             guard !frozen else { return }
             UserDefaults.standard.set(filter.domain, forKey: "resourceDomain." + account)
         }
-        .onChange(of: visible) { _, matches in
-            guard !selection.isEmpty else { return }
-            let current = Dictionary(uniqueKeysWithValues: matches.map { ($0.id, $0) })
-            selection = selection.filter { entry in
-                guard let row = current[entry.id] else { return false }
-                return ResourceFilter(scope: entry.section).matches(row)
-            }
+        .onChange(of: visible) {
+            restoreSelection(from: saved, rows: visible, grouping: grouping)
+        }
+        .onChange(of: grouping) {
+            restoreSelection(from: saved, rows: visible, grouping: grouping)
         }
         .onAppear {
+            do { try local.reload(from: changesURL) }
+            catch { storageError = true }
             store.select(account)
             guard !frozen else { return }
             filter.domain = UserDefaults.standard.string(forKey: "resourceDomain." + account)
@@ -161,7 +297,7 @@ struct ResourceWorkspace: View {
             if !frozen && newPhase == .active && !store.refreshing,
                store.snapshot.map({ Date().timeIntervalSince($0.updated) >= 60 }) ?? true { revision += 1 }
         }
-        .task(id: revision) {
+        .task(id: [revision, access?.accessRevision ?? 0]) {
             guard !Task.isCancelled else { return }
             store.select(account)
             while !Task.isCancelled {
@@ -180,94 +316,22 @@ struct ResourceWorkspace: View {
 
 private struct ResourceSidebar: View {
     let rows: [Resource]
-    @Binding var scope: ResourceScope
-    #if DEBUG
-    @AppStorage("debug.showTagStatus") private var showStatus = true
+    @Binding var tokens: [SearchToken]
     @AppStorage("debug.showTagKeys") private var showKeys = true
-    #else
-    private let showStatus = true
-    private let showKeys = true
-    #endif
+    @SceneStorage("keysExpanded") private var keysExpanded = true
 
     var body: some View {
-        let sections = ResourceGroup.sections(rows)
-        List(selection: $scope) {
+        List(selection: .constant(ResourceScope.all)) {
             Label("Resources", systemImage: "square.grid.2x2")
                 .badge(rows.count).tag(ResourceScope.all)
-            if showStatus {
-                Label("Tagged", systemImage: "tag")
-                    .badge(rows.filter { $0.tags?.isEmpty == false }.count).tag(ResourceScope.tagged)
-                Label("Untagged", systemImage: "tag.slash")
-                    .badge(rows.filter { $0.tags?.isEmpty == true }.count).tag(ResourceScope.untagged)
-                if rows.contains(where: { $0.tags == nil && $0.supportsTags }) {
-                    Label("Tags Unknown", systemImage: "questionmark.circle").tag(ResourceScope.unknown)
-                }
-            }
-            if showStatus && rows.contains(where: { !$0.supportsTags }) {
-                Label("Not Taggable", systemImage: "minus.circle")
-                    .help("This resource type is outside Cloudflare’s resource tagging catalog.")
-                    .badge(rows.filter { !$0.supportsTags }.count).tag(ResourceScope.unsupported)
-            }
             if showKeys {
-                Section("Tag Keys") {
-                    ForEach(sections) { group in
-                        if case .key = group.id {
-                            Label(group.title, systemImage: "number").badge(group.rows.count).tag(group.id)
-                        }
-                    }
+                Section("Tags", isExpanded: $keysExpanded) {
+                    SidebarTags(rows: rows, tokens: $tokens)
+                        .selectionDisabled()
                 }
             }
         }
         .listStyle(.sidebar)
         .monospacedDigit()
-        #if DEBUG
-        .onChange(of: showKeys) {
-            if !showKeys, case .key = scope { scope = .all }
-        }
-        .onChange(of: showStatus) {
-            if !showStatus, [.tagged, .untagged, .unknown, .unsupported].contains(scope) { scope = .all }
-        }
-        #endif
-    }
-}
-
-private struct ResourceControls: View {
-    @Binding var filter: ResourceFilter
-    @Binding var grouped: Bool
-    let types: [String]
-    @FocusState private var searching: Bool
-
-    var body: some View {
-        VStack(spacing: 10) {
-            HStack {
-                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                TextField("Filter by Resource Name", text: $filter.name)
-                    .focused($searching)
-                    .accessibilityIdentifier("resourceName")
-                Image(systemName: "tag").foregroundStyle(.secondary)
-                TextField("Filter by Tag (env=prod)", text: $filter.tag)
-                    .accessibilityIdentifier("resourceTag")
-            }
-            .textFieldStyle(.roundedBorder)
-            HStack {
-                Picker("Resource Type", selection: $filter.type) {
-                    Text("All Types").tag(String?.none)
-                    if let type = filter.type, !types.contains(type) {
-                        Text(Resource.title(type)).tag(Optional(type))
-                    }
-                    ForEach(types, id: \.self) { type in
-                        Text(Resource.title(type)).tag(Optional(type))
-                    }
-                }
-                .labelsHidden()
-                .frame(maxWidth: 180)
-                Toggle("Group by Tag Key", isOn: $grouped)
-                Spacer()
-                Button("Clear Filters") { filter = ResourceFilter() }
-                    .disabled(filter == ResourceFilter())
-            }
-        }
-        .padding(12)
-        .focusedSceneValue(\.findResource, { searching = true })
     }
 }

@@ -21,6 +21,7 @@ struct CloudflareAuthManagerTests {
     @Test func missingRuntimeClientSkipsSavedSessions() async {
         let store = OAuthMemoryStore(token: nil)
         let manager = CloudflareAuthManager(keychain: store, configuration: .runtime(environment: [:]))
+        #expect(!manager.hasRegistration)
         await manager.restore()
         #expect(manager.state == .signedOut)
         #expect(store.loadCount == 0)
@@ -128,6 +129,32 @@ struct CloudflareAuthManagerTests {
         #expect(fixture.manager.state.failureMessage != nil)
         #expect(fixture.store.token == nil)
         #expect(await fixture.server.requests.isEmpty)
+    }
+
+    @Test func updatingAccessValidatesTheSelectedAccountBeforeReplacingCredentials() async throws {
+        let different = OAuthStubResponse.accountsPage(ids: ["other"], resultInfo: #"{"total_count":1}"#)
+        let fixture = makeFixture(token: token(), responses: [.accounts, .refreshed, different, .refreshed, .accounts])
+        await fixture.manager.restore()
+        await fixture.manager.updateAccess(account: "account-one")
+        #expect(fixture.manager.accessRevision == 0)
+        #expect(fixture.manager.accountError?.contains("selected account") == true)
+        #expect(fixture.store.token == token())
+        await fixture.manager.updateAccess(account: "account-one")
+        #expect(fixture.manager.accessRevision == 1)
+        #expect(fixture.store.token?.accessToken == "new-access")
+        #expect(fixture.manager.state == .signedIn)
+    }
+
+    @Test func cancellingAccessUpdatePreservesSession() async throws {
+        let authorizer = OAuthTestAuthorizer()
+        authorizer.callback = .cancelled
+        let fixture = makeFixture(token: token(), responses: [.accounts], authorizer: authorizer)
+        await fixture.manager.restore()
+        await fixture.manager.updateAccess(account: "account-one")
+        #expect(fixture.store.token == token())
+        #expect(fixture.manager.accounts.count == 2)
+        #expect(fixture.manager.state == .signedIn)
+        #expect(!fixture.manager.updatingAccess)
     }
 
     @Test func cancellingSignInLeavesNoSession() async {

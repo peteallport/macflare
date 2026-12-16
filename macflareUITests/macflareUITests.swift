@@ -21,8 +21,8 @@ final class MacflareUITests: XCTestCase {
         app.launch()
         defer { app.terminate() }
         XCTAssertTrue(app.staticTexts["edge-router"].waitForExistence(timeout: 8))
-        XCTAssertTrue(app.textFields["resourceName"].exists)
-        XCTAssertTrue(app.textFields["resourceTag"].exists)
+        XCTAssertEqual(app.searchFields.count, 1)
+        XCTAssertTrue(app.tables["resourceList"].exists)
         XCTAssertTrue(app.staticTexts["www.example.test"].exists)
     }
     #endif
@@ -42,7 +42,8 @@ final class MacflareUITests: XCTestCase {
         XCTAssertTrue(title.waitForExistence(timeout: 5))
         XCTAssertEqual(title.value as? String, "Macflare")
         XCTAssertEqual(subtitle.value as? String, "Cloudflare for power users on macOS.")
-        XCTAssertTrue(signInButton.isEnabled)
+        XCTAssertFalse(signInButton.isEnabled)
+        XCTAssertTrue(app.staticTexts["missingRegistration"].exists)
         XCTAssertTrue(signInButton.isHittable)
         XCTAssertEqual(signInButton.label, "Sign in with Cloudflare")
 

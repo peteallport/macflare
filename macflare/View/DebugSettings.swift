@@ -85,7 +85,6 @@ final class DebugSettings {
 
 struct DebugSettingsView: View {
     @Bindable var settings: DebugSettings
-    @AppStorage("debug.showTagStatus") private var showStatus = true
     @AppStorage("debug.showTagKeys") private var showKeys = true
 
     var body: some View {
@@ -115,8 +114,7 @@ struct DebugSettingsView: View {
                 }
             }
             Section("Sidebar Sections") {
-                Toggle("Tag Status", isOn: $showStatus)
-                Toggle("Tag Keys", isOn: $showKeys)
+                Toggle("Tags", isOn: $showKeys)
             }
         }
         .formStyle(.grouped)

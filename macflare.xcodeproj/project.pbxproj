@@ -306,7 +306,7 @@
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = macflare/Info.plist;
-				INFOPLIST_KEY_CFBundleDisplayName = macflare;
+				INFOPLIST_KEY_CFBundleDisplayName = Macflare;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.developer-tools";
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/../Frameworks";
 				MACFLARE_CODE_SIGN_ENTITLEMENTS = "macflare/macflare-Debug.entitlements";
@@ -318,7 +318,10 @@
 					"-interposable",
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = "com.example.macflare";
-				PRODUCT_NAME = "$(TARGET_NAME)";
+				PRODUCT_NAME = Macflare;
+				PRODUCT_MODULE_NAME = macflare;
+				EXECUTABLE_NAME = macflare;
+				WRAPPER_NAME = macflare.app;
 				PROVISIONING_PROFILE_SPECIFIER = "";
 				REGISTER_APP_GROUPS = YES;
 				SDKROOT = macosx;
@@ -343,14 +346,17 @@
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = macflare/Info.plist;
-				INFOPLIST_KEY_CFBundleDisplayName = macflare;
+				INFOPLIST_KEY_CFBundleDisplayName = Macflare;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.developer-tools";
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/../Frameworks";
 				MACFLARE_CODE_SIGN_ENTITLEMENTS = macflare/macflare.entitlements;
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
 				MARKETING_VERSION = 1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = "com.example.macflare";
-				PRODUCT_NAME = "$(TARGET_NAME)";
+				PRODUCT_NAME = Macflare;
+				PRODUCT_MODULE_NAME = macflare;
+				EXECUTABLE_NAME = macflare;
+				WRAPPER_NAME = macflare.app;
 				PROVISIONING_PROFILE_SPECIFIER = "";
 				REGISTER_APP_GROUPS = YES;
 				SDKROOT = macosx;

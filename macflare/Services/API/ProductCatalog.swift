@@ -341,6 +341,7 @@ extension ResourceInventory {
                         try Task.checkCancellation()
                         let reason: String
                         switch error {
+                        case CloudflareAPIError.featureDisabled: reason = "feature not enabled"
                         case CloudflareAPIError.planUnavailable: reason = "unavailable on this plan"
                         case CloudflareAPIError.forbidden: reason = "access denied"
                         case CloudflareAPIError.httpStatus(429), CloudflareAPIError.unauthorized: throw error

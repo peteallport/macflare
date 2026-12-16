@@ -25,6 +25,7 @@ struct CloudflareAccount: Decodable, Identifiable, Hashable, Sendable {
 enum CloudflareAPIError: Error, LocalizedError, Equatable {
     case unauthorized
     case forbidden
+    case featureDisabled
     case planUnavailable
     case httpStatus(Int)
     case invalidResponse
@@ -33,6 +34,7 @@ enum CloudflareAPIError: Error, LocalizedError, Equatable {
         switch self {
         case .unauthorized:
             return "Cloudflare rejected your session. Please sign in again."
+        case .featureDisabled: return "This feature is not enabled."
         case .planUnavailable: return "This product is unavailable on the current plan."
         case .forbidden:
             return "Cloudflare denied access to your accounts. Check the app's Account Settings Read (account-settings.read) permission and your account access, then retry."
@@ -168,12 +170,25 @@ struct CloudflareAPIClient {
         }
         if [400, 403].contains(http.statusCode) {
             struct Denial: Decodable {
-                struct Reason: Decodable { let message: String }
+                struct Reason: Decodable {
+                    let code: Int?
+                    let message: String
+                }
                 let errors: [Reason]
             }
-            if let body = try? JSONDecoder().decode(Denial.self, from: data),
-               body.errors.contains(where: { $0.message.hasPrefix("Plan level does not allow") || $0.message.hasPrefix("No quota has been allocated") }) {
-                throw CloudflareAPIError.planUnavailable
+            let reasons = (try? JSONDecoder().decode(Denial.self, from: data))?.errors ?? []
+            for reason in reasons {
+                if url.path.hasSuffix("/magic/sites"), reason.code == 1101,
+                   reason.message.localizedCaseInsensitiveContains("not enabled") {
+                    throw CloudflareAPIError.featureDisabled
+                }
+                if url.path.hasSuffix("/workers/dispatch/namespaces"), reason.code == 10121,
+                   reason.message.localizedCaseInsensitiveContains("purchase") {
+                    throw CloudflareAPIError.planUnavailable
+                }
+                if reason.message.hasPrefix("Plan level does not allow") || reason.message.hasPrefix("No quota has been allocated") {
+                    throw CloudflareAPIError.planUnavailable
+                }
             }
         }
         switch http.statusCode {

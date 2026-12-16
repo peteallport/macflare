@@ -13,22 +13,6 @@ struct ResourceSelection: Hashable {
     let section: ResourceScope
 }
 
-enum ResourceSort: String, CaseIterable {
-    case name = "Name"
-    case type = "Type"
-    case tags = "Tags"
-
-    func sorted(_ rows: [Resource]) -> [Resource] {
-        guard self != .name else { return rows }
-        return rows.sorted {
-            let lhs = self == .type ? Resource.title($0.id.type) : $0.tagText
-            let rhs = self == .type ? Resource.title($1.id.type) : $1.tagText
-            let result = lhs.localizedStandardCompare(rhs)
-            return result == .orderedSame ? Resource.ordered($0, $1) : result == .orderedAscending
-        }
-    }
-}
-
 extension Resource {
     var symbol: String {
         switch id.type {
@@ -53,116 +37,217 @@ extension Resource {
     }
 }
 
-struct ResourceList: View {
-    let rows: [Resource]
-    let grouped: Bool
-    @Binding var selection: Set<ResourceSelection>
-    @Binding var sort: ResourceSort
-    let proposed: Set<Resource.ID>
-    let showInspector: () -> Void
-
-    var body: some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 12) {
-                ForEach(ResourceSort.allCases, id: \.self) { column in
-                    Button {
-                        sort = column
-                    } label: {
-                        HStack(spacing: 5) {
-                            Text(column.rawValue)
-                            if sort == column { Image(systemName: "chevron.up").imageScale(.small) }
-                        }
-                    }
-                    .buttonStyle(.plain)
-                    .frame(width: column == .type ? 145 : nil, alignment: .leading)
-                    .frame(maxWidth: column == .type ? nil : .infinity, alignment: .leading)
-                }
-            }
-            .font(.caption.weight(.semibold))
-            .foregroundStyle(.secondary)
-            .padding(.horizontal, 20).padding(.vertical, 7)
-            Divider()
-            List(selection: $selection) {
-                if grouped {
-                    ForEach(ResourceGroup.sections(rows)) { group in
-                        Section {
-                            ForEach(group.rows) { row in
-                                item(row, section: group.id)
-                            }
-                        } header: {
-                            Text("\(group.title) · \(group.rows.count)")
-                        }
-                    }
-                } else {
-                    ForEach(rows) { row in item(row, section: .all) }
-                }
-            }
-            .listStyle(.inset(alternatesRowBackgrounds: false))
-            .scrollContentBackground(.hidden)
-            .monospacedDigit()
-            .accessibilityIdentifier("resourceList")
-        }
+struct InventoryRow: Identifiable {
+    let resource: Resource
+    let section: ResourceScope
+    let domain: String
+    var id: ResourceSelection { ResourceSelection(id: resource.id, section: section) }
+    var name: String { resource.name }
+    var type: String { Resource.title(resource.id.type) }
+    var tags: String {
+        resource.keys.isEmpty ? resource.tagText : resource.keys.map { resource.tagLabel(for: $0) }.joined(separator: "   ")
     }
+    var raw: String { resource.id.raw }
+    var count: Int { resource.tags?.count ?? -1 }
+    var support: String { resource.supportsTags ? (resource.tags == nil ? "Unknown" : "Supported") : "Not Supported" }
 
-    private func item(_ row: Resource, section: ResourceScope) -> some View {
-        let entry = ResourceSelection(id: row.id, section: section)
-        return ResourceRow(row: row, proposed: proposed.contains(row.id))
-            .tag(entry)
-            .contextMenu {
-                Button("Show in Inspector") { selection = [entry]; showInspector() }
-                Button("Copy Resource ID") {
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(row.id.raw, forType: .string)
-                }
-            }
+    static var defaults: TableColumnCustomization<Self> {
+        var columns = TableColumnCustomization<Self>()
+        for key in ["Resource ID", "Tag Count", "Tag Support"] { columns[visibility: key] = .hidden }
+        return columns
     }
 }
 
-private struct ResourceRow: View {
-    let row: Resource
-    let proposed: Bool
+enum ResourceClipboard {
+    static func copy(_ string: String) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(string, forType: .string)
+    }
+
+    static func copyRows(_ rows: [Resource]) {
+        copy(rows.map { [$0.name, Resource.title($0.id.type), $0.id.raw, $0.tagText].joined(separator: "\t") }
+            .joined(separator: "\n"))
+    }
+}
+
+struct ResourceList: View {
+    let rows: [Resource]
+    let domains: [String: String]
+    let grouping: ResourceGrouping
+    @Binding var selection: Set<ResourceSelection>
+    @Binding var columns: TableColumnCustomization<InventoryRow>
+    let proposed: Set<Resource.ID>
+    let showInspector: () -> Void
+    let editTags: (Resource, String?) -> Void
+    let review: (ResourceBatch) -> Void
+    let manageTags: ([Resource]) -> Void
+    @State private var order = [KeyPathComparator(\InventoryRow.name, comparator: .localizedStandard)]
+    let compact: Bool
+    @AppStorage("alternateRows") private var alternate = true
+
+    private func entries(_ group: ResourceGroup) -> [InventoryRow] {
+        group.rows.map {
+            InventoryRow(resource: $0, section: group.id, domain: domains[$0.zone ?? ""] ?? $0.zone ?? "")
+        }.sorted(using: order)
+    }
 
     var body: some View {
-        HStack(spacing: 12) {
-            HStack(spacing: 9) {
-                Image(systemName: row.symbol)
-                    .font(.system(size: 14, weight: .medium))
-                    .foregroundStyle(.tint)
-                    .frame(width: 27, height: 27)
-                    .background(.tint.opacity(0.11), in: RoundedRectangle(cornerRadius: 7))
-                Text(row.name).fontWeight(.medium).truncationMode(.middle).help(row.name)
-                if proposed { Image(systemName: "pencil.circle").help("Local Preview") }
-                if row.tagOnly { Image(systemName: "questionmark.circle").help("Tag Listing Only") }
+        Table(of: InventoryRow.self, selection: $selection, sortOrder: $order, columnCustomization: $columns) {
+            TableColumn("Name", value: \.name) { entry in
+                HStack(spacing: 6) {
+                    Image(systemName: entry.resource.symbol).foregroundStyle(.secondary).frame(width: 18)
+                    Text(entry.name).truncationMode(.middle).help(entry.name)
+                    if proposed.contains(entry.resource.id) { Image(systemName: "pencil.circle").help("Local Preview") }
+                    if entry.resource.tagOnly { Image(systemName: "questionmark.circle").help("Tag Listing Only") }
+                }
+                .lineLimit(1)
+                .padding(.vertical, compact ? 0 : 4)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            Text(Resource.title(row.id.type))
-                .foregroundStyle(.secondary)
-                .frame(width: 145, alignment: .leading)
-            HStack(spacing: 5) {
-                if row.keys.isEmpty {
-                    Text(row.tagText).foregroundStyle(.secondary)
-                } else {
-                    ForEach(row.keys.prefix(2), id: \.self) { key in
-                        let value = row.tags?[key] ?? ""
-                        Text(value.isEmpty ? key : "\(key)=\(value)")
-                            .font(.callout)
-                            .padding(.horizontal, 7).padding(.vertical, 3)
-                            .background(.primary.opacity(0.07), in: Capsule())
+            .width(min: 170, ideal: 300).customizationID("Name").disabledCustomizationBehavior(.visibility)
+            TableColumn("Type", value: \.type).width(min: 110, ideal: 170).customizationID("Type")
+            TableColumn("Domain", value: \.domain) { entry in
+                Text(entry.domain).lineLimit(1).truncationMode(.middle).help(entry.domain)
+            }.width(min: 90, ideal: 135).customizationID("Domain")
+            TableColumn("Tags", value: \.tags) { entry in
+                if entry.resource.showsAddTag {
+                    AddTagButton(compact: compact) {
+                        selection = [entry.id]
+                        editTags(entry.resource, nil)
                     }
-                    if row.keys.count > 2 { Text("+\(row.keys.count - 2)").fixedSize() }
+                    .accessibilityHint("Add a tag to \(entry.name)")
+                } else {
+                    TagSummary(row: entry.resource, compact: compact) { key in
+                        selection = [entry.id]
+                        editTags(entry.resource, key)
+                    }
+                }
+            }.width(min: 90, ideal: 118).customizationID("Tags")
+            TableColumn("Resource ID", value: \.raw) { entry in
+                Text(entry.raw).lineLimit(1).truncationMode(.middle).help(entry.raw)
+            }.width(min: 78, ideal: 108).customizationID("Resource ID")
+            TableColumn("Tag Count", value: \.count) { entry in
+                Text(entry.resource.tags == nil ? "—" : String(entry.count)).monospacedDigit()
+            }.customizationID("Tag Count")
+            TableColumn("Tag Support", value: \.support).customizationID("Tag Support")
+        } rows: {
+            if grouping != .none {
+                ForEach(ResourceGroup.sections(rows, by: grouping)) { group in
+                    Section("\(group.title) · \(group.rows.count)") {
+                        ForEach(entries(group)) { TableRow($0) }
+                    }
+                }
+            } else {
+                ForEach(entries(ResourceGroup(id: .all, title: "", rows: rows))) { TableRow($0) }
+            }
+        }
+        .tableStyle(.inset(alternatesRowBackgrounds: alternate))
+        .transaction(value: selection) { transaction in
+            // Keep bulk selection in one native table update, including when search is active.
+            transaction.animation = nil
+        }
+        .environment(\.defaultMinListRowHeight, compact ? 18 : 26)
+        .controlSize(compact ? .small : .regular)
+        .contextMenu(forSelectionType: ResourceSelection.self) { ids in
+            let keys = Set(ids.map(\.id))
+            let items = rows.filter { keys.contains($0.id) }
+            if !items.isEmpty {
+                Button("Show in Inspector") { selection = ids; showInspector() }
+                ResourceActionButtons(rows: items, review: review, tag: { manageTags(items) })
+                if items.count == 1, let item = items.first {
+                    Divider()
+                    Button("Copy Resource ID") { ResourceClipboard.copy(item.id.raw) }
+                    Button("Copy Name") { ResourceClipboard.copy(item.name) }
+                    Button("Copy Type") { ResourceClipboard.copy(Resource.title(item.id.type)) }
+                    if let zone = item.zone { Button("Copy Domain") { ResourceClipboard.copy(domains[zone] ?? zone) } }
+                    Button("Copy Tags") { ResourceClipboard.copy(item.tagText) }
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .help(row.tagText)
+        } primaryAction: { ids in
+            if !ids.isEmpty { selection = ids; showInspector() }
         }
-        .lineLimit(1)
-        .padding(.vertical, 4)
+        .accessibilityIdentifier("resourceList")
+        // Recreate the table when density changes so AppKit remeasures cached row heights.
+        .id(compact)
+    }
+}
+
+private extension Resource {
+    var showsAddTag: Bool { canPreviewTags && tags?.isEmpty == true }
+}
+
+private struct AddTagButton: View {
+    var compact = false
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 4) {
+                Image(systemName: "tag").imageScale(.small)
+                Text("Add Tag")
+            }
+            .font(.callout)
+            .lineLimit(1)
+            .padding(.horizontal, 8)
+            .padding(.vertical, compact ? 1 : 3)
+            .overlay {
+                Capsule().strokeBorder(style: StrokeStyle(lineWidth: 1, lineCap: .round, dash: [3, 3]))
+            }
+            .foregroundStyle(.secondary)
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .help("Preview a new tag for this resource")
+    }
+}
+
+private struct TagSummary: View {
+    let row: Resource
+    let compact: Bool
+    let edit: (String) -> Void
+
+    private func capsule(_ key: String) -> some View {
+        Text(row.tagLabel(for: key))
+            .accessibilityLabel("\(key): \(row.tags?[key] ?? "")")
+            .font(.callout)
+            .padding(.horizontal, 6).padding(.vertical, compact ? 0 : 2)
+            .background(.primary.opacity(0.08), in: Capsule())
+            .contentShape(Capsule())
+    }
+
+    var body: some View {
+        HStack(spacing: 4) {
+            if row.keys.isEmpty { Text(row.tagText).foregroundStyle(.secondary) }
+            ForEach(row.keys.prefix(2), id: \.self) { key in
+                if row.canPreviewTags {
+                    Button { edit(key) } label: { capsule(key) }
+                        .buttonStyle(.plain)
+                        .help("Edit Tag · \(key)=\(row.tags?[key] ?? "")")
+                } else {
+                    capsule(key)
+                }
+            }
+            if row.keys.count > 2 { Text("+\(row.keys.count - 2)").fixedSize() }
+        }
+        .lineLimit(1).help(row.tagText)
     }
 }
 
 struct ResourceInspector: View {
     let rows: [Resource]
+    let domains: [String: String]
     let edit: () -> Void
+
+    private func identifier(_ label: String, _ value: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text(label).foregroundStyle(.secondary)
+                Spacer()
+                Button("Copy " + label, systemImage: "doc.on.doc") { ResourceClipboard.copy(value) }
+                    .labelStyle(.iconOnly).buttonStyle(.borderless).help("Copy " + label)
+            }
+            Text(value).font(.caption.monospaced()).fixedSize(horizontal: false, vertical: true)
+        }
+    }
 
     var body: some View {
         if rows.isEmpty {
@@ -173,27 +258,45 @@ struct ResourceInspector: View {
                     Section("Resource") {
                         Label(row.name, systemImage: row.symbol).font(.headline)
                         Text(Resource.title(row.id.type)).foregroundStyle(.secondary)
-                        Text(row.id.raw).font(.caption.monospaced())
+                        identifier("Resource ID", row.id.raw)
                         if let zone = row.zone, row.id.type != "zone" {
-                            LabeledContent("Zone ID", value: zone)
+                            if let domain = domains[zone] { LabeledContent("Domain", value: domain) }
+                            identifier("Zone ID", zone)
                         }
                         if row.tagOnly { Text("Only the tag listing returned this ID. Availability is unconfirmed.") }
                     }
                     Section("Tags") {
-                        if row.keys.isEmpty { Text(row.tagText) }
+                        if row.showsAddTag {
+                            AddTagButton(action: edit)
+                        } else if row.keys.isEmpty {
+                            Text(row.tagText)
+                        }
                         ForEach(row.keys, id: \.self) { key in
-                            LabeledContent(key, value: row.tags?[key] ?? "")
+                            LabeledContent(key, value: row.tags?[key]?.isEmpty == true ? "Key Only" : row.tags?[key] ?? "")
+                                .contextMenu {
+                                    Button("Copy Key") { ResourceClipboard.copy(key) }
+                                    Button("Copy Value") { ResourceClipboard.copy(row.tags?[key] ?? "") }
+                                }
                         }
                     }
                 } else {
+                    Section("Common Tags") {
+                        let common = Resource.commonTags(rows)
+                        if common.isEmpty { Text("No Common Tags").foregroundStyle(.secondary) }
+                        ForEach(common.keys.sorted(), id: \.self) { key in
+                            LabeledContent(key, value: common[key]?.isEmpty == true ? "Key Only" : common[key] ?? "")
+                        }
+                    }
                     Section("\(rows.count) Selected") {
                         ForEach(ResourceGroup.sections(rows)) { group in
                             LabeledContent(group.title, value: String(group.rows.count))
                         }
                     }
                 }
-                Button("Manage Tags…", systemImage: "tag", action: edit)
-                    .disabled(!rows.contains(where: \.canPreviewTags))
+                if rows.count != 1 || rows.first?.showsAddTag != true {
+                    Button("Manage Tags", systemImage: "tag", action: edit)
+                        .disabled(!rows.contains(where: \.canPreviewTags))
+                }
             }
             .formStyle(.grouped)
             .scrollContentBackground(.hidden)
@@ -207,41 +310,41 @@ struct ResourceStatus: View {
     let count: Int
     let frozen: Bool
     let selectionCount: Int
+    let account: String
+    let access: CloudflareAuthManager?
     let filterType: (String) -> Void
     @State private var coverage = false
 
     var body: some View {
         HStack {
-            Text("\(count) shown")
-            if selectionCount > 0 { Text("· \(selectionCount) selected") }
+            Text(count == 1 ? "1 Resource" : "\(count) Resources")
+            if selectionCount > 0 { Text("· \(selectionCount) Selected") }
             Spacer()
             if store.refreshing {
-                ProgressView().controlSize(.small)
-                Text("Scanning…")
+                ProgressView().controlSize(.small).help("Scanning Resources")
             }
             if let failure = store.failure {
-                Text(failure).foregroundStyle(.orange)
+                Label("Refresh Failed", systemImage: "exclamationmark.triangle")
+                    .foregroundStyle(.red).help(failure)
             }
-            if let snapshot = store.snapshot, !store.refreshing {
+            if let snapshot = store.snapshot {
+                let stamp = snapshot.updated.formatted(date: .abbreviated, time: .standard)
                 if frozen {
-                    Text("Snapshot · \(snapshot.updated.formatted(date: .abbreviated, time: .shortened))")
+                    Text("Snapshot · \(stamp)")
                 } else {
-                    TimelineView(.periodic(from: snapshot.updated, by: 1)) { context in
+                    TimelineView(.periodic(from: snapshot.updated, by: 60)) { context in
                         let elapsed = max(0, Int(context.date.timeIntervalSince(snapshot.updated)))
-                        let duration = String(format: "%02d:%02d:%02d", elapsed / 3600, elapsed / 60 % 60, elapsed % 60)
-                        if store.failure != nil || elapsed >= 600 {
-                            Text("Stale · \(duration) ago")
-                        } else {
-                            Text("Updated \(duration) ago")
-                        }
-                    }
+                        let age = elapsed < 60 ? "just now" : elapsed < 3600 ? "\(elapsed / 60) min ago" : "\(elapsed / 3600) hr ago"
+                        let stale = store.failure != nil || elapsed >= 600
+                        Text(stale ? "Stale · \(age)" : "Updated \(age)").help(stamp)
+                    }.layoutPriority(-1)
                 }
             }
-            Button(store.refreshing ? "Coverage" : store.snapshot?.issues.isEmpty == false ? "Partial · Check Access" : "Partial Coverage",
-                   systemImage: "info.circle") { coverage.toggle() }
+            let partial = store.snapshot?.issues.isEmpty == false
+            Button(partial ? "Partial Coverage" : "Coverage") { coverage.toggle() }
                 .buttonStyle(.borderless)
                 .popover(isPresented: $coverage) {
-                    CoverageView(snapshot: store.snapshot) { type in
+                    CoverageView(snapshot: store.snapshot, account: account, access: access) { type in
                         coverage = false
                         filterType(type)
                     }
@@ -250,13 +353,17 @@ struct ResourceStatus: View {
         .font(.callout)
         .monospacedDigit()
         .foregroundStyle(.secondary)
-        .padding(10)
+        .lineLimit(1)
+        .padding(.horizontal, 12).padding(.vertical, 6)
     }
 }
 
 private struct CoverageView: View {
     let snapshot: InventorySnapshot?
+    let account: String
+    let access: CloudflareAuthManager?
     let choose: (String) -> Void
+    @Environment(\.dismiss) private var dismiss
     @State private var search = ""
 
     var body: some View {
@@ -269,44 +376,70 @@ private struct CoverageView: View {
             return left == right ? lhs < rhs : left > right
         }
         VStack(alignment: .leading, spacing: 8) {
-            Text("Inventory Coverage").font(.headline)
-            Text("Counts include tag-only results. Product availability and account permissions can limit listings. Other Cloudflare services may be missing.")
-                .font(.callout).foregroundStyle(.secondary)
-            TextField("Find a Resource Type", text: $search).textFieldStyle(.roundedBorder)
-            ScrollView {
-                VStack(alignment: .leading, spacing: 7) {
-                    if let issues = snapshot?.issues, !issues.isEmpty, search.isEmpty {
-                        Text("Incomplete Listings").font(.headline)
-                        ForEach(issues, id: \.self) { issue in
-                            Text(issue).font(.callout).foregroundStyle(.secondary)
-                        }
-                        Divider()
+            let issues = snapshot?.issues ?? []
+            let requested = access?.requestedScopes ?? []
+            let granted = access?.grantedScopes
+            let groups = Dictionary(grouping: issues) {
+                CoverageSection.classify($0, requested: requested, granted: granted)
+            }
+            HStack {
+                Text("Inventory Coverage").font(.headline)
+                Spacer()
+                if groups[.missing] != nil, let access {
+                    Button("Update Access", systemImage: "key") {
+                        dismiss()
+                        Task { await access.updateAccess(account: account) }
                     }
-                    Text("Resource Types").font(.headline)
+                    .labelStyle(.titleAndIcon)
+                    .disabled(access.updatingAccess || access.isLoadingAccounts)
+                }
+            }
+            Text(groups[.missing] != nil ? "Update access to request missing read permissions." :
+                groups[.restricted] != nil ? "Cloudflare denied some listings. Check account roles, zone access, and product availability." :
+                "Counts include resources found only through tags.")
+                .font(.callout).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            TextField("Find a Resource Type", text: $search).textFieldStyle(.roundedBorder)
+            List {
+                ForEach(CoverageSection.allCases, id: \.self) { section in
+                    let matches = (groups[section] ?? []).filter { search.isEmpty || $0.localizedCaseInsensitiveContains(search) }
+                    if !matches.isEmpty {
+                        Section(section.rawValue) {
+                            ForEach(matches, id: \.self) { issue in
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(issue.replacingOccurrences(of: ": access denied", with: ""))
+                                    if let scope = InventoryPermissions.suggestedScope(for: issue) {
+                                        Text(granted?.contains(scope) == true ? "Granted · " + scope :
+                                            !requested.contains(scope) ? "Not Requested · " + scope :
+                                            granted == nil ? "Suggested · " + scope : "Not Granted · " + scope)
+                                            .font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                Section("Resource Types") {
                     if types.isEmpty { Text("No Matches").foregroundStyle(.secondary) }
                     ForEach(types, id: \.self) { type in
-                        Button {
-                            choose(type)
-                        } label: {
+                        Button { choose(type) } label: {
                             HStack {
                                 Text(Resource.title(type))
                                 Spacer()
                                 Text(counts[type].map(String.init) ?? "—")
                                 Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary)
-                            }
-                            .padding(.vertical, 3)
-                            .contentShape(Rectangle())
+                            }.contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                         .disabled(counts[type] == nil)
                     }
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.trailing, 8)
-            }
+            }.listStyle(.inset)
+            Text("— means no results were reported.").font(.caption).foregroundStyle(.secondary)
         }
         .monospacedDigit()
         .padding()
-        .frame(width: 365, height: 425)
+        .lineLimit(nil)
+        .frame(minWidth: 360, idealWidth: 410, maxWidth: 480, minHeight: 300, idealHeight: 460, maxHeight: 600)
     }
 }

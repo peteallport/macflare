@@ -14,6 +14,25 @@ import Testing
 
 @MainActor
 struct OAuthTests {
+    @Test func dockRegistrationIsLocalAndIsolatedFromSchemeOverrides() throws {
+        let file = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: file) }
+        func load(_ environment: [String: String] = [:]) -> CloudflareOAuthConfig {
+            CloudflareOAuthConfig.runtime(environment: environment, registrationFile: file)
+        }
+        #expect(!load().isConfigured)
+        try Data("invalid".utf8).write(to: file)
+        #expect(!load().isConfigured)
+        try Data(#"{"clientID":" test-dock ","readScopes":["dns.read","dns.write","dns.read"]}"#.utf8).write(to: file)
+        #expect(load().clientID == "test-dock")
+        #expect(load().scopes == ["account-settings.read", "offline_access", "dns.read"])
+        #expect(load(["CLOUDFLARE_RESOURCE_SCOPES": "tag.read"]).scopes == load().scopes)
+        let override = load(["CLOUDFLARE_CLIENT_ID": "another"])
+        #expect(override.clientID == "another")
+        #expect(override.scopes == ["account-settings.read", "offline_access"])
+        #expect(!load(["CLOUDFLARE_CLIENT_ID": ""]).isConfigured)
+    }
+
     @Test func clientConfigurationIsRuntimeOnly() {
         #expect(Bundle.main.object(forInfoDictionaryKey: "CloudflareClientID") == nil)
         #expect(!CloudflareOAuthConfig.runtime(environment: [:]).isConfigured)

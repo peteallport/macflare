@@ -32,17 +32,13 @@ struct WelcomeView: View {
     @Environment(CloudflareAuthManager.self) private var authManager
 
     var body: some View {
-        VStack(spacing: 40) {
+        VStack(spacing: 20) {
             Spacer()
 
             // App Icon/Logo
             Image(systemName: "cloud.fill")
                 .font(.system(size: 80, weight: .ultraLight))
-                .foregroundStyle(.linearGradient(
-                    colors: [.orange, .red],
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing
-                ))
+                .foregroundStyle(.tint)
 
             // Welcome Text
             VStack(spacing: 16) {
@@ -65,16 +61,24 @@ struct WelcomeView: View {
                 Button {
                     Task { await authManager.signIn() }
                 } label: {
-                    if authManager.state.isAuthenticating {
-                        ProgressView()
-                            .controlSize(.small)
-                    } else {
-                        Text("Sign in with Cloudflare")
-                    }
+                    Text("Sign in with Cloudflare")
+                        .foregroundStyle(.black)
+                        .opacity(authManager.state.isAuthenticating ? 0 : 1)
+                        .overlay {
+                            if authManager.state.isAuthenticating { ProgressView().controlSize(.small) }
+                        }
                 }
-                .disabled(authManager.state.isAuthenticating)
+                .buttonStyle(.borderedProminent)
+                .controlSize(.large)
+                .keyboardShortcut(.defaultAction)
+                .disabled(!authManager.hasRegistration || authManager.state.isAuthenticating)
                 .accessibilityIdentifier("cloudflareSignInButton")
 
+                if !authManager.hasRegistration {
+                    Text("Configure the Cloudflare OAuth client and reopen Macflare to sign in.")
+                        .font(.callout).foregroundStyle(.secondary)
+                        .accessibilityIdentifier("missingRegistration")
+                }
                 if authManager.state == .authenticating {
                     Button("Cancel") { Task { await authManager.signOut() } }
                         .accessibilityIdentifier("cancelSignInButton")
@@ -106,6 +110,7 @@ struct WelcomeView: View {
             Spacer()
         }
         .padding()
+        .workspaceMaterial()
         .frame(maxWidth: .infinity,
                maxHeight: .infinity)
 
