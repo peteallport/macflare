@@ -9,11 +9,15 @@ import SwiftUI
 
 extension CustomizableToolbarContent {
     @ToolbarContentBuilder func toolbarControlMargins() -> some CustomizableToolbarContent {
+        #if compiler(>=6.4)
         if #available(macOS 27, *) {
             contentMarginsRemoved()
         } else {
             self
         }
+        #else
+        self
+        #endif
     }
 }
 
