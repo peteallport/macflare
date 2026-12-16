@@ -112,7 +112,7 @@ struct ResourceBatchSheet: View {
             }
             HStack {
                 Text("\(batch.rows.count) Selected").foregroundStyle(.secondary)
-                ChangeButtons(disabled: !current || changes.isEmpty, destructive: deleting, submit: submit)
+                ChangeButtons(disabled: !current || changes.isEmpty, destructive: deleting, localOnly: true, submit: submit)
             }
         }
         .padding(20)
@@ -130,6 +130,8 @@ struct ResourceBatchSheet: View {
 struct ChangeButtons: View {
     let disabled: Bool
     var destructive = false
+    var localOnly = false
+    var canSave = true
     let submit: (Bool) -> Void
     @Environment(\.dismiss) private var dismiss
 
@@ -137,8 +139,8 @@ struct ChangeButtons: View {
         Spacer()
         Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
         Button("Preview") { submit(false) }.disabled(disabled)
-        Button("Save", role: destructive ? .destructive : nil) { submit(true) }
+        Button(localOnly ? "Save on This Mac" : "Save", role: destructive ? .destructive : nil) { submit(true) }
             .keyboardShortcut(.defaultAction)
-            .disabled(disabled)
+            .disabled(disabled || !canSave)
     }
 }

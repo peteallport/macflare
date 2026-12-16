@@ -31,3 +31,7 @@ Use [Cloudflare’s OAuth scope catalog](https://developers.cloudflare.com/funda
 ## Verification
 
 Use the [offline fixture](../CONTRIBUTING.md) to inspect the workspace without an account. To check a live session, sign in, verify the expected accounts and authorized resources, then sign out. On a provisioned build, also quit and reopen the app before signing out to check restoration. An ad hoc build should reopen signed out. Keep account data and authorization details out of test reports.
+
+## Saving Tags
+
+Enable the optional **Tag Write** permission on the registered client. Keep `readScopes` read-only. When you save tags in Live mode, Macflare requests `tag.read` and `tag.write` alongside the configured reads if write access is missing. Cancelling leaves the existing session and preview intact. Subsequent access updates retain granted tag access. Cloudflare can still deny individual writes based on account or zone permissions.

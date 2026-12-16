@@ -60,12 +60,14 @@ struct TagEditRequest: Identifiable {
 
 struct TagEditor: View {
     let rows: [Resource]
+    let live: Bool
     let apply: ([TagChange], Bool) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var operation: TagOperation
 
-    init(rows: [Resource], operation: TagOperation, apply: @escaping ([TagChange], Bool) -> Void) {
+    init(rows: [Resource], operation: TagOperation, live: Bool, apply: @escaping ([TagChange], Bool) -> Void) {
         self.rows = rows
+        self.live = live
         self.apply = apply
         _operation = State(initialValue: operation)
     }
@@ -130,11 +132,11 @@ struct TagEditor: View {
                 }
             }
             .frame(minHeight: 110, idealHeight: 170)
-            Text("Save keeps changes on this Mac only. Cloudflare is unchanged.")
+            Text(live ? "Save updates tags in Cloudflare. You may be asked to allow Tag Write." : "Preview only. Open a live account to save tags.")
                 .font(.callout).foregroundStyle(.secondary)
             HStack {
                 Text("\(changes.count) Changes").foregroundStyle(.secondary)
-                ChangeButtons(disabled: changes.isEmpty) { save in
+                ChangeButtons(disabled: changes.isEmpty, canSave: live) { save in
                     guard !changes.isEmpty else { return }
                     apply(changes, save)
                     dismiss()

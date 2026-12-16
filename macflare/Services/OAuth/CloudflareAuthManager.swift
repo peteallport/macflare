@@ -129,10 +129,12 @@ final class CloudflareAuthManager {
         token?.scope.map { Set($0.split(whereSeparator: \.isWhitespace).map(String.init)) }
     }
 
-    private func authorize(_ expectedGeneration: Int) async throws -> AuthToken {
+    var canWriteTags: Bool { grantedScopes?.contains("tag.write") == true }
+
+    private func authorize(_ expectedGeneration: Int, tagWrite: Bool = false) async throws -> AuthToken {
         let pkce = PKCE()
         let expectedState = PKCE.makeState()
-        let authURL = makeAuthorizationURL(pkce: pkce, state: expectedState)
+        let authURL = makeAuthorizationURL(pkce: pkce, state: expectedState, tagWrite: tagWrite)
         let callback = try await authorizer.authorize(
             url: authURL,
             redirectURI: configuration.redirectURI
@@ -144,14 +146,19 @@ final class CloudflareAuthManager {
 
     /// Keep the working session until the replacement has been authorized,
     /// checked against the selected account, and saved successfully.
-    func updateAccess(account: String) async {
+    func updateAccess(account: String, tagWrite: Bool = false) async {
         guard state.isSignedIn, !updatingAccess, !isLoadingAccounts else { return }
         updatingAccess = true
         defer { updatingAccess = false }
         let expected = generation
         do {
-            let replacement = try await authorize(expected)
+            let wantsTags = tagWrite || canWriteTags
+            let replacement = try await authorize(expected, tagWrite: wantsTags)
             try checkGeneration(expected)
+            if wantsTags, replacement.scope?.split(separator: " ").contains("tag.write") != true {
+                accountError = "Cloudflare did not grant Tag Write. Check the OAuth client and account permissions."
+                return
+            }
             let client = CloudflareAPIClient(tokenProvider: { replacement.accessToken },
                                              session: urlSession, baseURL: configuration.apiBaseURL)
             let available = try await client.loadAccounts()
@@ -163,6 +170,7 @@ final class CloudflareAuthManager {
             try keychain?.save(replacement)
             beginNewGeneration()
             token = replacement
+            accountError = nil
             accounts = available
             needsTokenPersistence = false
             sessionNotice = nil
@@ -381,13 +389,17 @@ final class CloudflareAuthManager {
 
     // MARK: - Requests and callback validation
 
-    private func makeAuthorizationURL(pkce: PKCE, state: String) -> URL {
+    private func makeAuthorizationURL(pkce: PKCE, state: String, tagWrite: Bool) -> URL {
+        var scopes = configuration.scopes
+        if tagWrite {
+            for scope in ["tag.read", "tag.write"] where !scopes.contains(scope) { scopes.append(scope) }
+        }
         var components = URLComponents(url: configuration.authorizationEndpoint, resolvingAgainstBaseURL: false)!
         components.queryItems = [
             URLQueryItem(name: "response_type", value: "code"),
             URLQueryItem(name: "client_id", value: configuration.clientID),
             URLQueryItem(name: "redirect_uri", value: configuration.redirectURI),
-            URLQueryItem(name: "scope", value: configuration.scopeString),
+            URLQueryItem(name: "scope", value: scopes.joined(separator: " ")),
             URLQueryItem(name: "state", value: state),
             URLQueryItem(name: "code_challenge", value: pkce.codeChallenge),
             URLQueryItem(name: "code_challenge_method", value: pkce.method),

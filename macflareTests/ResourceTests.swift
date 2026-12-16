@@ -15,6 +15,21 @@ struct ResourceTests {
                                  tags: ["env": "prod", "team": "edge"])
     private let second = Resource(id: .init(type: "dns_record", raw: "one"), name: "example.test", zone: "site", tags: [:])
 
+    @Test func earlierTagsRequireExplicitReviewAndCannotBeSavedLocally() throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: file) }
+        var edited = second
+        edited.tags = ["env": "prod"]
+        let changes = [ResourcePreview(original: second, updated: edited)]
+        try JSONEncoder().encode(changes).write(to: file)
+        var local = LocalResourceChanges()
+        try local.reload(from: file)
+        #expect(local.applying(to: [second]) == [second])
+        #expect(local.earlierTags(in: [second]).first?.updated == edited)
+        #expect(local.earlierTags(in: [edited]).isEmpty)
+        #expect(throws: CocoaError.self) { try local.save(changes, source: [second], to: file) }
+    }
+
     @Test func sidebarValuesMatchExactlyAndCombineWithOtherFilters() {
         let values = ResourceQuery("", tokens: [.value("dev"), .value("prod")])
         #expect(values.matches(first, domain: ""))

@@ -10,6 +10,11 @@ import Foundation
 struct ResourcePreview: Codable {
     let original: Resource
     let updated: Resource?
+
+    var tagChange: TagChange? {
+        guard let tags = updated?.tags, tags != original.tags else { return nil }
+        return TagChange(original: original, tags: tags)
+    }
 }
 
 /// Local edits are applied only to matching source records. Partial inventories
@@ -21,7 +26,21 @@ struct LocalResourceChanges {
         guard !entries.isEmpty else { return rows }
         return rows.compactMap { row -> Resource? in
             guard let change = entries[row.id], change.original == row else { return row }
-            return change.updated
+            guard var updated = change.updated else { return nil }
+            // Older versions saved tags to disk. Only live tags belong in the table.
+            updated.tags = row.tags
+            return updated
+        }
+    }
+
+    func earlierTags(in rows: [Resource]) -> [ResourcePreview] {
+        guard !entries.isEmpty else { return [] }
+        return rows.compactMap { row in
+            guard let entry = entries[row.id], let change = entry.tagChange,
+                  change.original.tags == row.tags, row.canPreviewTags else { return nil }
+            var updated = row
+            updated.tags = change.tags
+            return ResourcePreview(original: row, updated: updated)
         }
     }
 
@@ -38,7 +57,7 @@ struct LocalResourceChanges {
         let baseline = Dictionary(uniqueKeysWithValues: next.applying(to: source).map { ($0.id, $0) })
         for change in changes {
             let id = change.original.id
-            guard let row = live[id], baseline[id] == change.original else {
+            guard change.tagChange == nil, let row = live[id], baseline[id] == change.original else {
                 throw CocoaError(.fileWriteFileExists)
             }
             next.entries[id] = row == change.updated ? nil : ResourcePreview(original: row, updated: change.updated)

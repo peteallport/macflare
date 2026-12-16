@@ -32,7 +32,7 @@ Use short-lived feature branches and pull requests into `main`; there is no sepa
 
 ## Cloudflare sign-in
 
-[Configure Cloudflare sign-in](Docs/authentication.md) to load accounts and use the read-only workspace. Macflare uses PKCE. Provisioned builds save sessions in Keychain. Ad hoc builds keep them in memory until you quit.
+[Configure Cloudflare sign-in](Docs/authentication.md) to load accounts and browse resources and manage tags. Macflare uses PKCE. Provisioned builds save sessions in Keychain. Ad hoc builds keep them in memory until you quit.
 
 ## Resource Workspace
 
@@ -40,9 +40,11 @@ Choose an account and optionally a domain in the toolbar. In the **Tags** sideba
 
 Macflare joins [Resource Tagging](https://developers.cloudflare.com/resource-tagging/) with account and zone listings, including Workers, D1, R2, KV, Queues, Access, DNS and Pages. Choose **Coverage** or **Partial Coverage** in the footer to see counts and listing limits. **Update Access** appears there when a requested read permission is missing. The account menu also offers it for manual reauthorization. Coverage depends on the [catalog](macflare/Services/API/ProductCatalog.swift), plan and granted reads. A missing tag permission leaves tag status unknown. A type outside the tagging catalog appears under **Not Taggable**.
 
-Select one or more resources and use **Actions** or the row context menu to edit names, manage tags, copy rows, or preview deletion. Each resource counts once across tag groups. For deletion, type the exact phrase shown (for example, `delete 3 records`) to enable **Preview** and **Save**. Return activates **Save**. **Preview** keeps changes in the current window. Filters match both the original and previewed rows. **Discard Changes** drops unsaved edits.
+Select one or more resources and use **Actions** or the row context menu to edit names, manage tags, copy rows, or preview deletion. Each resource counts once across tag groups. For deletion, type the exact phrase shown (for example, `delete 3 records`) to enable **Preview** and **Save on This Mac**. **Preview** keeps changes in the current window. Filters match both the original and previewed rows. **Discard Changes** drops unsaved edits.
 
-**Save** stores the affected original and changed records locally, per account, in Macflare’s Application Support folder. These changes persist across launches and sign-outs. They never reach Cloudflare or iCloud. **Restore Cloudflare Data** removes the saved local edits. Refreshing discards conflicting previews and applies saved changes only to matching source records.
+In Live mode, **Save** sends tag changes to Cloudflare. Approve **Tag Write** when prompted. Macflare checks current tags before writing and stops a bulk save at the first failure. Confirmed changes remain on Cloudflare. **Preview Earlier Tags** lets you review matching edits from older builds before sending them. Sample data supports previews only for tags.
+
+Renaming and hiding resources with **Save on This Mac** affects this Mac only. **Restore Cloudflare Data** clears those changes and any earlier saved previews. It cannot undo Cloudflare writes.
 
 For D1, Macflare requests database UUIDs and names only. Within each account it matches the UUID to the tag resource ID, even after a rename. A database without a matching row appears as untagged only after the tag cursor ends successfully. Incomplete reads leave tag status unknown or the previous snapshot stale. **Tag Listing Only** marks entries without a matching inventory row.
 

@@ -42,6 +42,7 @@ private struct TaggedItem: Decodable {
     let workerId: String?
     let accessApplicationId: String?
     let tags: [String: String]
+    let etag: String?
 }
 
 /// The entire result belongs to one account. No page is published independently.
@@ -55,6 +56,20 @@ struct ResourceInventory: Sendable {
         ("access_application", "access/apps"),
         ("access_service_token", "access/service_tokens"),
     ]
+
+    /// The single-resource GET can fail for never-tagged resources. A complete
+    /// filtered listing distinguishes an empty tag set from a failed request.
+    func currentTags(account: String, row: Resource) async throws -> (tags: [String: String], etag: String?) {
+        let query = [URLQueryItem(name: "type", value: row.id.type), URLQueryItem(name: "id", value: row.id.raw)]
+        let items: [TaggedItem] = try await pages("accounts/\(account)/tags/resources", query: query, cursorBased: true)
+        guard let item = items.first else { return ([:], nil) }
+        guard items.count == 1, item.id == row.id.raw, item.type == row.id.type,
+              item.zoneId == nil || item.zoneId == row.zone,
+              (item.workerId ?? item.accessApplicationId ?? item.namespace) == nil ||
+              (item.workerId ?? item.accessApplicationId ?? item.namespace) == row.id.parent,
+              let etag = item.etag, !etag.isEmpty else { throw TagWriteError.conflict }
+        return (item.tags, etag)
+    }
 
     func load(account: String) async throws -> InventorySnapshot {
         let root = "accounts/\(account)"

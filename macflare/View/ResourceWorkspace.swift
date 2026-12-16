@@ -23,6 +23,8 @@ struct ResourceWorkspace: View {
     @State private var proposals: [Resource.ID: ResourcePreview] = [:]
     @State private var invalidated = false
     @State private var local = LocalResourceChanges()
+    @State private var tagSave: TagSaveRequest?
+    @State private var saveNotice: String?
     @State private var storageError = false
     @State private var restoring = false
     @State private var search = ""
@@ -43,7 +45,13 @@ struct ResourceWorkspace: View {
     }
 
     private func commitPreview(_ pending: [ResourcePreview]) {
-        guard !pending.isEmpty else { return }
+        guard !pending.isEmpty, tagSave == nil else { return }
+        let tags = pending.compactMap(\.tagChange)
+        if !tags.isEmpty {
+            guard access != nil, tags.count == pending.count else { return }
+            tagSave = TagSaveRequest(changes: tags)
+            return
+        }
         do {
             try local.save(pending, source: store.resources(for: account), to: changesURL)
             for change in pending { proposals.removeValue(forKey: change.original.id) }
@@ -60,12 +68,42 @@ struct ResourceWorkspace: View {
     }
 
     private func preview(_ changes: [ResourcePreview], original: [Resource], save: Bool) {
+        guard tagSave == nil else { return }
+        if let first = proposals.values.first, let next = changes.first,
+           (first.tagChange != nil) != (next.tagChange != nil) {
+            saveNotice = "Save or discard the existing preview before switching between tag and local edits."
+            return
+        }
         let source = Dictionary(uniqueKeysWithValues: original.map { ($0.id, $0) })
         for change in changes {
             guard let row = source[change.original.id] else { continue }
             proposals[row.id] = row == change.updated ? nil : ResourcePreview(original: row, updated: change.updated)
         }
         if save { commitPreview(changes.compactMap { proposals[$0.original.id] }) }
+    }
+
+    private func submitTags(_ request: TagSaveRequest) async {
+        guard let access else { return }
+        defer { tagSave = nil }
+        if !access.canWriteTags {
+            await access.updateAccess(account: account, tagWrite: true)
+        }
+        guard !Task.isCancelled else { return }
+        guard access.canWriteTags, access.accounts.contains(where: { $0.id == account }) else {
+            saveNotice = "Tag Write access is required. Your changes are still in preview."
+            return
+        }
+        let result = await request.submit(using: access.makeAPIClient(), account: account)
+        guard !Task.isCancelled else { return }
+        for id in result.confirmed.keys { proposals[id] = nil }
+        if request.changes.contains(where: { change in
+            guard let tags = result.confirmed[change.id] else { return false }
+            var after = change.original
+            after.tags = tags
+            return filter.matches(change.original) && !filter.matches(after)
+        }) { filter.scope = .all }
+        store.applyConfirmedTags(result.confirmed, account: account)
+        saveNotice = result.notice
     }
 
     private func clearSearch() {
@@ -98,6 +136,8 @@ struct ResourceWorkspace: View {
 
     var body: some View {
         let original = local.applying(to: store.resources(for: account))
+        let earlierTags = local.earlierTags(in: original)
+        let editingTags = proposals.values.first?.tagChange != nil
         let rows = proposals.isEmpty ? original : original.compactMap { item -> Resource? in
             guard let proposed = proposals[item.id], proposed.original == item else { return item }
             return proposed.updated
@@ -136,18 +176,30 @@ struct ResourceWorkspace: View {
             VStack(spacing: 0) {
                 if !proposals.isEmpty || invalidated {
                     HStack {
-                        Label("Preview · \(proposals.count)", systemImage: "pencil.circle")
+                        if tagSave != nil {
+                            ProgressView("Saving Tags to Cloudflare").controlSize(.small)
+                        } else {
+                            Label("Preview · \(proposals.count)", systemImage: "pencil.circle")
+                        }
                         if invalidated { Text("Source changed. Conflicting edits were discarded.").font(.caption) }
                         Spacer()
                         Button("Discard Changes") { proposals.removeAll(); invalidated = false }
-                        Button("Save") { commitPreview(Array(proposals.values)) }
+                        Button(editingTags ? "Save" : "Save on This Mac") { commitPreview(Array(proposals.values)) }
                             .buttonStyle(.borderedProminent)
                             .keyboardShortcut("s")
-                            .help("Save changes on this Mac only")
-                            .disabled(proposals.isEmpty)
+                            .help(editingTags ? "Save tags to Cloudflare" : "Save changes on this Mac only")
+                            .disabled(proposals.isEmpty || (editingTags && access == nil))
                     }
                     .padding(.horizontal, 12).padding(.vertical, 8).background(.tint.opacity(0.12))
-                } else if !local.entries.isEmpty {
+                } else if !earlierTags.isEmpty, access != nil {
+                    HStack {
+                        Text("Earlier tag changes were saved only on this Mac.")
+                        Spacer()
+                        Button("Preview Earlier Tags") { preview(earlierTags, original: original, save: false) }
+                        Button("Remove Local Changes") { restoring = true }
+                    }
+                    .padding(.horizontal, 12).padding(.vertical, 8)
+                } else if local.entries.values.contains(where: { $0.updated?.name != $0.original.name }) {
                     HStack {
                         Label("Saved on This Mac", systemImage: "internaldrive")
                         Spacer()
@@ -235,8 +287,17 @@ struct ResourceWorkspace: View {
                                        refresh: { revision += 1 })
             }
         }
+        .disabled(tagSave != nil)
+        .task(id: tagSave?.id) {
+            if let tagSave { await submitTags(tagSave) }
+        }
+        .alert("Tag Changes", isPresented: Binding(get: { saveNotice != nil }, set: { if !$0 { saveNotice = nil } })) {
+            Button("OK", role: .cancel) { saveNotice = nil }
+        } message: {
+            Text(saveNotice ?? "")
+        }
         .sheet(item: $editing) { request in
-            TagEditor(rows: rows.filter { request.targets.contains($0.id) }, operation: request.operation) { changes, save in
+            TagEditor(rows: rows.filter { request.targets.contains($0.id) }, operation: request.operation, live: access != nil) { changes, save in
                 preview(changes.map { change in
                     var updated = change.original
                     updated.tags = change.tags
@@ -297,8 +358,8 @@ struct ResourceWorkspace: View {
             if !frozen && newPhase == .active && !store.refreshing,
                store.snapshot.map({ Date().timeIntervalSince($0.updated) >= 60 }) ?? true { revision += 1 }
         }
-        .task(id: [revision, access?.accessRevision ?? 0]) {
-            guard !Task.isCancelled else { return }
+        .task(id: [revision, access?.accessRevision ?? 0, tagSave == nil ? 0 : 1]) {
+            guard tagSave == nil, !Task.isCancelled else { return }
             store.select(account)
             while !Task.isCancelled {
                 await store.refresh(load)
