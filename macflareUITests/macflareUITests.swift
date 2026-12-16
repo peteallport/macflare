@@ -22,8 +22,12 @@ final class MacflareUITests: XCTestCase {
         defer { app.terminate() }
         XCTAssertTrue(app.staticTexts["edge-router"].waitForExistence(timeout: 8))
         XCTAssertEqual(app.searchFields.count, 1)
-        XCTAssertTrue(app.tables["resourceList"].exists)
-        XCTAssertTrue(app.staticTexts["www.example.test"].exists)
+        // SwiftUI may attach the identifier to the enclosing scroll view.
+        // Check both records in the same native data view, excluding the sidebar.
+        let lists = app.tables.allElementsBoundByIndex + app.outlines.allElementsBoundByIndex
+        let resources = lists.first { $0.staticTexts["edge-router"].exists }
+        XCTAssertNotNil(resources)
+        XCTAssertTrue(resources?.staticTexts["www.example.test"].exists == true)
     }
     #endif
 
