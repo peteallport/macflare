@@ -4,6 +4,8 @@ Macflare is a native macOS prototype for Cloudflare power users. It implements P
 
 ## Launching Macflare
 
+Default to `./script/build_and_run.sh` for interactive UI work on Apple silicon. It starts a separate fixture-only Swapify Debug session in the background. Keep its watcher running across edits. Saving a Swift view reloads it automatically. With the watcher stopped, use `./script/swapify.sh reload macflare/View/ResourceList.swift` with the actual changed view paths. Rebuild for model classes, signing, startup, or project changes. Never put live credentials in the reloadable build.
+
 Use `./script/build_and_run.sh --verify` from the active worktree for a signed Debug launch. Keep the same development signing identity across worktrees and use the single installed copy in `~/Applications`. Use `--build-only` for build checks. Keep signing overrides outside Git and supply OAuth settings at runtime only.
 
 ## Development baseline

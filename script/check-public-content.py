@@ -77,7 +77,7 @@ def main():
                 or lower.endswith('.local.xcconfig')
                 or path.name.lower() in {'.env', 'development.xcconfig', 'buildserver.json', 'id_rsa', 'id_ed25519'}
                 or (path.name.startswith('.env.') and path.name not in {'.env.example', '.env.template'})
-                or re.search(r'(^|/)(?:private|captures|account-exports)/', lower)):
+                or re.search(r'(^|/)(?:private|captures|account-exports|\.swapify)/', lower)):
             findings.append((name, 'private-file'))
         data = git('cat-file', 'blob', oid.decode())
         if lower.endswith('.xcconfig') and re.search(

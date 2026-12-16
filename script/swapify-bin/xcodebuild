@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# Created by Peter C. Allport on 12/15/26.
+set -euo pipefail
+# Only Swapify's macOS Debug build gets an isolated, ad hoc identity.
+case " $* " in
+  *" -configuration Debug "*" ENABLE_APP_SANDBOX=NO ENABLE_HARDENED_RUNTIME=NO build ") ;;
+  *) echo "Expected a Swapify macOS Debug build." >&2; exit 2 ;;
+esac
+# Swapify warms up with the smallest file. Avoid registering the unused
+# SwiftData sample class twice when the first patch loads.
+exec /usr/bin/xcodebuild "$@" -disableAutomaticPackageResolution -onlyUsePackageVersionsFromResolvedFile \
+  -clonedSourcePackagesDirPath "$PWD/build/SourcePackages" \
+  CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= CODE_SIGN_ENTITLEMENTS= \
+  EXCLUDED_SOURCE_FILE_NAMES=Item.swift PRODUCT_BUNDLE_IDENTIFIER=com.example.macflare.swapify \
+  'SWIFT_ACTIVE_COMPILATION_CONDITIONS=$(inherited) MACFLARE_SWAPIFY'

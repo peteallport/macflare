@@ -84,6 +84,9 @@ build/
 *.dSYM
 *.dSYM.zip
 
+# Swapify local builds, session token, and snapshots
+.swapify/
+
 # Xcode build artifacts
 *.xcarchive
 *.xcuserstate

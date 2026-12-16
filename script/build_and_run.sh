@@ -18,6 +18,10 @@ fi
 cd "$repo_root"
 test -d macflare.xcodeproj || { echo "Run from a Macflare checkout." >&2; exit 1; }
 configuration="${CONFIGURATION:-Debug}"
+if [[ $# == 0 && "$configuration" == Debug && "$launcher" != "$shared" ]]; then
+  ./script/swapify.sh run
+  exec ./script/swapify.sh watch
+fi
 case "$configuration" in
   Debug|Release) ;;
   *) echo "CONFIGURATION must be Debug or Release." >&2; exit 2 ;;

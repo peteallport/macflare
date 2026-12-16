@@ -10,7 +10,13 @@ import SwiftUI
 @main
 @MainActor
 struct MacflareApp: App {
+    #if MACFLARE_SWAPIFY && !DEBUG
+    #error("Swapify is restricted to Debug builds.")
+    #elseif MACFLARE_SWAPIFY
+    @State private var authManager = CloudflareAuthManager(configuration: .init(clientID: ""))
+    #else
     @State private var authManager = CloudflareAuthManager()
+    #endif
 
     #if DEBUG
     @State private var settings = DebugSettings()
