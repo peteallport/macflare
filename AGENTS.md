@@ -26,7 +26,8 @@ Use `./script/build_and_run.sh --verify` from the active worktree for a signed D
 - Prefer accessible SwiftUI views. Use AppKit for missing macOS integration and wrap it narrowly for SwiftUI.
 - Follow Apple's Human Interface Guidelines and Swift API Design Guidelines. Use clear names, focused functions, and documentation comments for public APIs or non-obvious behavior.
 - Keep the README and contributor guide aligned with actual behavior. Do not describe planned authentication, CloudKit, push, or file features as implemented.
-- Never log credentials or sensitive user data. Use the app’s own Data Protection Keychain group for saved sessions. Keep ad hoc sessions in memory and iCloud sync disabled.
+- Never log credentials or sensitive user data. Use the app’s own Data Protection Keychain group for saved sessions. Keep ad hoc sessions in memory.
+- Enable iCloud key-value sync for table preferences and hashed, account-scoped selections only in builds provisioned with the iCloud key-value store entitlement. Keep preferences local in ad hoc builds and builds without that entitlement. Never sync credentials, resource contents, or search terms through iCloud.
 - Use Context7 for current library/API documentation and primary-source web documentation when needed.
 
 ## License
