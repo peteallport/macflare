@@ -42,6 +42,11 @@ final class DebugSettings {
     let testing: Bool
 
     init() {
+        #if MACFLARE_SWAPIFY
+        testing = true
+        snapshot = nil
+        source = .fixture
+        #else
         let process = ProcessInfo.processInfo
         testing = process.environment["MACFLARE_UI_TESTING"] == "1" ||
             process.environment["XCTestConfigurationFilePath"] != nil
@@ -53,6 +58,7 @@ final class DebugSettings {
             snapshot = nil
             source = process.arguments.contains("-ResourceFixture") ? .fixture : .live
         }
+        #endif
     }
 
     private struct Export: Decodable {
@@ -91,6 +97,10 @@ struct DebugSettingsView: View {
     var body: some View {
         Form {
             Section("Data Source") {
+                #if MACFLARE_SWAPIFY
+                LabeledContent("Swapify", value: "Fixture")
+                Text("Live accounts are available in the signed app.")
+                #else
                 Picker("Data Source", selection: $settings.source) {
                     ForEach(DebugSource.allCases) { source in
                         if source != .snapshot || settings.snapshot != nil {
@@ -113,6 +123,7 @@ struct DebugSettingsView: View {
                 case .live:
                     Text("Uses your Cloudflare session. Switching sources keeps you signed in.")
                 }
+                #endif
             }
             Section("Sidebar Sections") {
                 Toggle("Tag Status", isOn: $showStatus)

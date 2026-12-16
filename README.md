@@ -17,7 +17,7 @@ git config core.hooksPath .githooks
 ./script/build_and_run.sh --build-only
 ```
 
-This builds Debug without installing it. With [development signing](CONTRIBUTING.md#development-launcher) configured, run `./script/build_and_run.sh --verify` to update and launch the shared Dock app. You can also open `macflare.xcodeproj` in Xcode and select the `macflare` scheme on **My Mac**. See [CONTRIBUTING.md](CONTRIBUTING.md) for test commands, Release builds, signing, and optional hot reload.
+This builds Debug without installing it. With [development signing](CONTRIBUTING.md#development-launcher) configured, run `./script/build_and_run.sh --verify` to update and launch the shared Dock app. You can also open `macflare.xcodeproj` in Xcode and select the `macflare` scheme on **My Mac**. See [CONTRIBUTING.md](CONTRIBUTING.md) for test commands, Release builds, signing, and [Swapify UI development](CONTRIBUTING.md#dependencies-and-hot-reload). The default `./script/build_and_run.sh` starts a separate fixture-only hot reload session on Apple silicon.
 
 ## 🛠️ Engineering baseline
 
