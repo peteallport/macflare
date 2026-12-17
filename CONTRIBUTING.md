@@ -106,7 +106,7 @@ The checked-in project has generic bundle identifiers and empty developer team/s
 
 The [JSON project configuration](https://developer.apple.com/documentation/xcode/updating-your-xcode-project-configuration-file-format) in `macflare.xcodeproj/project.xcproj` is the sole source of project settings. Open the same `.xcodeproj` in Xcode 27 or later. Keep Xcode’s trailing commas and review conditional keys such as `[config=Debug]`. Keep a generic bundle identifier on each target.
 
-Periphery 3.8 and CodeQL’s Xcode 26 toolchain need the older project format. `script/analysis-project.sh` converts a temporary copy of the **Git index** with Xcode 27. Stage the changes you intend to check first. Only the generated project file crosses between CodeQL jobs. The analysis copy expires after one day. Normal builds and tests use the JSON project directly.
+Periphery 3.8 and CodeQL’s Xcode 26 toolchain need the older project format. `script/analysis-project.sh` converts a temporary copy of the **Git index** with Xcode 27. Stage the changes you intend to check first. The CodeQL copy restores the previous object version and explicit build phase defaults. Its converter verifies that every other field is unchanged. Only the generated project file crosses between CodeQL jobs. The analysis copy expires after one day. Normal builds and tests use the JSON project directly.
 
 Keep personal Xcode signing changes out of commits. Prefer command-line build setting overrides for local signing. If Xcode edits `project.xcproj`, use selective staging to commit the intended shared changes while leaving the existing personal signing edits in the working tree. Avoid restoring the whole project file or staging it wholesale to address a hook failure.
 

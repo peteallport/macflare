@@ -20,7 +20,7 @@ case "${1:-}" in
         ;;
     codeql)
         mkdir "$RUNNER_TEMP/codeql-project"
-        cp "$project/project.pbxproj" "$RUNNER_TEMP/codeql-project/"
+        python3 -B script/codeql-project.py "$project/project.pbxproj" "$RUNNER_TEMP/codeql-project/project.pbxproj"
         ;;
     *) echo "Expected periphery or codeql." >&2; exit 2 ;;
 esac
