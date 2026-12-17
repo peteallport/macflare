@@ -162,9 +162,9 @@ struct TunnelsView: View {
                 Text(accountLabel(row))
             }
             TableColumn("Cloudflare") { row in
-                status(row.named?.status?.capitalized ?? "—")
+                status(row.named?.status?.capitalized ?? "—", selected: selected == row.id)
             }
-            TableColumn("This Mac") { row in status(row.state) }
+            TableColumn("This Mac") { row in status(row.state, selected: selected == row.id) }
         }
         .searchable(text: $search, prompt: "Find Tunnels")
         .overlay {
@@ -185,18 +185,20 @@ struct TunnelsView: View {
         }
     }
 
-    @ViewBuilder private func status(_ label: String) -> some View {
-        HStack(spacing: 6) {
-            switch label {
-            case "Healthy", "Running":
-                Image(systemName: "checkmark.circle.fill").foregroundStyle(.green).accessibilityHidden(true)
-            case "Degraded", "Down":
-                Image(systemName: "exclamationmark.circle.fill").foregroundStyle(.orange).accessibilityHidden(true)
-            case "Connecting", "Starting":
-                Image(systemName: "clock").foregroundStyle(.secondary).accessibilityHidden(true)
-            default: EmptyView()
+    private func status(_ label: String, selected: Bool) -> some View {
+        let icon: (name: String, color: Color)? = switch label {
+        case "Healthy", "Running": ("checkmark.circle.fill", .green)
+        case "Degraded", "Down": ("exclamationmark.circle.fill", .orange)
+        case "Connecting", "Starting": ("clock", .secondary)
+        default: nil
+        }
+        return HStack(spacing: 6) {
+            if let icon {
+                let image = Image(systemName: icon.name).symbolRenderingMode(.monochrome).accessibilityHidden(true)
+                if selected { image }
+                else { image.foregroundStyle(icon.color) }
             }
-            Text(label).foregroundStyle(label == "—" ? .secondary : .primary)
+            Text(label).foregroundStyle(label == "—" && !selected ? .secondary : .primary)
         }
     }
 

@@ -11,6 +11,32 @@ import Testing
 
 @MainActor
 struct WorkspaceLayoutTests {
+    @Test func allTagsRequiresExplicitSelection() {
+        var selection = SidebarTagSelection()
+        var tokens = [SearchToken.type("worker")]
+        let row = Resource(id: .init(type: "worker", raw: "sample"), name: "Demo", zone: nil, tags: [:])
+        #expect(!selection.all)
+        #expect(ResourceQuery("", tokens: tokens).matches(row, domain: ""))
+        selection.toggleAll(in: &tokens)
+        #expect(selection.all)
+        #expect(ResourceQuery("", tokens: tokens).matches(row, domain: ""))
+        tokens.append(.value("preview"))
+        selection.update(for: tokens)
+        #expect(!selection.all)
+        #expect(!ResourceQuery("", tokens: tokens).matches(row, domain: ""))
+        tokens.removeLast()
+        selection.update(for: tokens)
+        #expect(!selection.all)
+        #expect(ResourceQuery("", tokens: tokens).matches(row, domain: ""))
+        tokens += [.tag("project"), .value("preview")]
+        selection.toggleAll(in: &tokens)
+        #expect(selection.all)
+        #expect(tokens == [.type("worker")])
+        selection.toggleAll(in: &tokens)
+        #expect(!selection.all)
+        #expect(tokens == [.type("worker")])
+    }
+
     @Test func selectAllAfterFilteringGroupedResources() async throws {
         let account = UUID().uuidString
         let key = SavedRows.key(account)

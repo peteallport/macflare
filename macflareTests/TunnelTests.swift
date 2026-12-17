@@ -165,11 +165,15 @@ struct TunnelTests {
         for _ in 0 ..< 20 {
             try await Task.sleep(for: .milliseconds(50))
             window.layoutIfNeeded()
-            if findTable(host.view)?.numberOfRows == 5 { break }
+            if let table = findTable(host.view), table.numberOfRows == 5, table.selectedRow == 0 { break }
         }
         let table = try #require(findTable(host.view))
         #expect(table.numberOfRows == 5)
         #expect(table.tableColumns.count >= 4)
         #expect(table.visibleRect.height > 300)
+        #expect(table.selectedRow == 0)
+        table.selectRowIndexes(IndexSet(integer: 1), byExtendingSelection: false)
+        try await Task.sleep(for: .milliseconds(120))
+        #expect(table.selectedRow == 1)
     }
 }
