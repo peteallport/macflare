@@ -20,6 +20,7 @@ struct Resource: Identifiable, Sendable, Equatable, Codable {
     // nil means tag coverage could not be established.
     var tags: [String: String]?
     var tagOnly = false
+    var workerScript: String?
 
     static func ordered(_ lhs: Resource, _ rhs: Resource) -> Bool {
         let comparison = lhs.name.localizedStandardCompare(rhs.name)
@@ -41,6 +42,7 @@ struct Resource: Identifiable, Sendable, Equatable, Codable {
         case "magic_ipsec_tunnel": "Magic IPsec Tunnel"
         case "ai_gateway_provider": "AI Gateway Provider"
         case "kv_namespace": "KV Namespace"
+        case "r2_bucket": "R2 Bucket"
         case "ai_gateway": "AI Gateway"
         case "ai_search_instance": "AI Search Instance"
         case "ai_search_namespace": "AI Search Namespace"

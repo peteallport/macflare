@@ -43,7 +43,7 @@ struct ToolbarSelectionMenu<Content: View>: View {
 
 struct AccountsView: View {
     @Environment(CloudflareAuthManager.self) private var auth
-    @Binding var tunnels: Bool
+    let section: Workspace
     @State private var selected: String?
     @State private var store = ResourceStore()
 
@@ -53,9 +53,12 @@ struct AccountsView: View {
             if let error = auth.accountError { Text(error).foregroundStyle(.secondary).padding() }
             if let account = auth.accounts.first(where: { $0.id == selected }) ?? auth.accounts.first {
                 Group {
-                    if tunnels {
+                    switch section {
+                    case .tunnels:
                         TunnelsView(account: account).id(account.id)
-                    } else {
+                    case .map:
+                        ResourceMapView(account: account, store: store).id(account.id)
+                    case .resources:
                         ResourceWorkspace(account: account.id, store: store, remember: true, access: auth) { id in
                             try await auth.makeAPIClient().inventory(account: id, name: account.name, preview: store.preview(for: id))
                         }
@@ -75,8 +78,8 @@ struct AccountsView: View {
                     }
                     .toolbarControlMargins()
                 }
-            } else if tunnels {
-                TunnelsView(account: nil)
+            } else if section != .resources {
+                TunnelsView(account: nil, mapOnly: section == .map).id(section)
             } else if auth.isLoadingAccounts {
                 ProgressView("Loading accounts")
             } else {

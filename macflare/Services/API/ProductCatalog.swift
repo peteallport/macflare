@@ -142,7 +142,7 @@ private struct ProductItem: Decodable, Sendable {
         case id, uid, name, title, description, hostname, pattern, email, domainName, commonName
         case sitekey, queueName, queueId, namespaceName, namespaceId, zoneId, created, filename
         case networkId, serviceId, policyId, namespace, prefix
-        case script, tag, operationId, endpoint, applicationSource, hosts, meta, internalId
+        case script, service, tag, operationId, endpoint, applicationSource, hosts, meta, internalId
     }
 
     let id: String?
@@ -152,6 +152,7 @@ private struct ProductItem: Decodable, Sendable {
     let source: String?
     let internalID: String?
     let namespace: String?
+    let workerScript: String?
 
     init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: Field.self)
@@ -174,6 +175,7 @@ private struct ProductItem: Decodable, Sendable {
         source = string(.applicationSource)
         internalID = string(.internalId)
         namespace = string(.namespace)
+        workerScript = string(.service) ?? string(.script)
     }
 }
 
@@ -279,7 +281,9 @@ struct ProductRequest: Sendable {
                 let owner = type == "ai_search_instance" ? parent ?? item.namespace ?? "default" : parent
                 let id = Resource.ID(type: type, raw: raw, parent: owner)
                 let name = item.label ?? item.id ?? raw
-                rows.append(Resource(id: id, name: prefix.map { "\($0) · \(name)" } ?? name, zone: zone ?? item.zone, tags: nil))
+                let script = type == "worker_route" || type == "worker_domain" ? item.workerScript : nil
+                rows.append(Resource(id: id, name: prefix.map { "\($0) · \(name)" } ?? name, zone: zone ?? item.zone,
+                                     tags: nil, workerScript: script))
             }
             received += page.items.count
             total = page.total ?? total

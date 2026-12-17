@@ -46,6 +46,18 @@ Choose **Tunnels** in the toolbar. **All** combines the selected Cloudflare acco
 
 Use the [packaged build](CONTRIBUTING.md#packaging-the-tunnel-connector) to run connectors. See [setup and limitations](Docs/tunnels.md) for local credentials, login, and administrator-assisted boot setup.
 
+## Resource Map
+
+Choose **Resource Map** to explore the selected account. Search by name, ID, or type. Select a node and choose **Focus** to follow a matched resource. The map shows configured relationships. Lines do not indicate traffic or health.
+
+![Sample Worker with a custom domain, a route, and four bindings](Docs/ResourceMap.png)
+
+Opening a Worker or Pages project reads its bindings. **Find Connections** checks Workers and production Pages configurations across the account so you can trace a database, namespace, bucket, or queue back to its callers. You can stop the scan. Missing permissions and incomplete listings can leave connections unknown. **Refresh** reloads the inventory.
+
+In **Tunnels**, switch from the table to the map and select a tunnel. Hover over a hostname or select it to trace its ingress rule to the corresponding origin. Private routes terminate at the tunnel. Local maps work while signed out. See [Live Service Map #15](https://github.com/peteallport/macflare/issues/15) for planned activity and management features.
+
+![Sample tunnel with public rules and a private network](Docs/TunnelMap.png)
+
 ## Resource Workspace
 
 Choose an account and optionally a domain in the toolbar. The **Tags** sidebar starts with no selection and shows all resources matching your other filters. Select one or more tag values to match any of them. **All Tags** clears tag value and key filters while keeping other search criteria. Select it again to clear its highlight. Choose **Filters → Tag Status** to show tagged, untagged, unknown, or unsupported resources. Press ⌘F to search names, IDs and tags. Combine terms such as `router env=prod`, `type:worker`, `domain:example.com` or `tag:team`. Choose **Filters** to add type or tag tokens. Multiple types match any selected type. Every selected tag key must be present. In **View Options**, choose **Group by Environment** or another tag to separate resources by value. **Group by Tag Key** shows a resource under each of its keys. Alternating rows are on by default. The footer counts distinct matches. Select a row to show its inspector, or press ⌥⌘I to toggle it. Click a tag to edit its key and value in **Manage Tags**, or click **Add Tag** to start with empty fields. Use ⇧⌘C to copy rows. Click headers to sort, drag to resize or reorder optional columns, and use **View Options** to change columns, density, striping or sidebar sections.

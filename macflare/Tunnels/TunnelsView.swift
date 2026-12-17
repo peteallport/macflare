@@ -44,6 +44,8 @@ enum TunnelAction: Identifiable {
 struct TunnelsView: View {
     let account: CloudflareAccount?
     var fixture = false
+    var mapOnly = false
+    @State private var showingMap = false
     @Environment(CloudflareAuthManager.self) private var auth
     @State private var selected: String?
     @State private var filter = TunnelFilter.all
@@ -86,10 +88,14 @@ struct TunnelsView: View {
                 }.padding(.horizontal).padding(.bottom, 8)
             }
             Divider()
-            HSplitView {
-                table.frame(minWidth: 420)
-                if let row = rows.first(where: { $0.id == selected }) {
-                    inspector(row).frame(minWidth: 245, idealWidth: 290, maxWidth: 400)
+            if mapOnly || showingMap {
+                tunnelMap
+            } else {
+                HSplitView {
+                    table.frame(minWidth: 420)
+                    if let row = rows.first(where: { $0.id == selected }) {
+                        inspector(row).frame(minWidth: 245, idealWidth: 290, maxWidth: 400)
+                    }
                 }
             }
         }
@@ -135,6 +141,14 @@ struct TunnelsView: View {
             if !fixture, !auth.state.isSignedIn {
                 Button("Sign In") { Task { await auth.signIn() } }.disabled(!auth.hasRegistration)
             }
+            if !mapOnly {
+                Picker("View", selection: $showingMap) {
+                    Image(systemName: "tablecells").accessibilityLabel("Table").tag(false)
+                    Image(systemName: "point.3.connected.trianglepath.dotted").accessibilityLabel("Map").tag(true)
+                }
+                .labelsHidden().pickerStyle(.segmented).fixedSize()
+                .help("Table or Connection Map")
+            }
             Button("Refresh", systemImage: "arrow.clockwise", action: refresh)
                 .labelStyle(.iconOnly).disabled(busy)
             Menu {
@@ -150,6 +164,29 @@ struct TunnelsView: View {
             .menuStyle(.button).fixedSize().disabled(fixture || busy)
         }
         .padding(12)
+    }
+
+    private var tunnelMap: some View {
+        let items = rows
+        return HSplitView {
+            List(items, selection: $selected) { row in
+                HStack(spacing: 6) {
+                    Image(systemName: row.quick == nil ? "network" : "bolt").foregroundStyle(.secondary).frame(width: 18)
+                    Text(row.title).lineLimit(1).truncationMode(.middle)
+                }.help(row.title).tag(row.id)
+            }
+            .listStyle(.inset).frame(minWidth: 155, idealWidth: 195, maxWidth: 280)
+            Group {
+                if let row = items.first(where: { $0.id == selected }) {
+                    TunnelConnections(row: row, api: account.map { TunnelAPI(client: auth.makeAPIClient(), account: $0.id) },
+                                      fixture: fixture, revision: refreshID)
+                        .id(row.id)
+                } else {
+                    ContentUnavailableView(items.isEmpty ? "No Tunnels" : "Select a Tunnel", systemImage: "network")
+                }
+            }.frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .searchable(text: $search, prompt: "Find Tunnels")
     }
 
     private var table: some View {
@@ -367,6 +404,30 @@ struct TunnelsView: View {
             diagnostics = results
             busy = false
             try? await Task.sleep(for: .seconds(active.isEmpty ? 15 : 3))
+        }
+    }
+}
+
+private struct TunnelConnections: View {
+    let row: TunnelRow
+    let api: TunnelAPI?
+    let fixture: Bool
+    let revision: UUID
+    @State private var map: ResourceMap?
+
+    private enum Request: Equatable {
+        case tunnel(revision: UUID, named: NamedTunnel?, files: [TunnelFile], quick: URL?, state: String)
+    }
+
+    var body: some View {
+        Group {
+            if let map { ConnectionDiagram(map: map) }
+            else { ProgressView() }
+        }
+        .task(id: Request.tunnel(revision: revision, named: row.named, files: row.files,
+                                 quick: row.quick, state: row.state)) {
+            let result = await ResourceMap.tunnel(row, api: api, fixture: fixture)
+            if !Task.isCancelled { map = result }
         }
     }
 }
