@@ -138,7 +138,7 @@ jobs:
             2>&1 | tee "$RUNNER_TEMP/macflare-results/Debug.log"
 
       - name: Check unused Swift code
-        run: periphery scan --config .periphery.yml --clean-build -- CODE_SIGNING_ALLOWED=NO -disableAutomaticPackageResolution -onlyUsePackageVersionsFromResolvedFile
+        run: script/analysis-project.sh periphery
 
       - name: Build Release
         run: |
