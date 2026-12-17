@@ -86,10 +86,14 @@ extension NSUbiquitousKeyValueStore: TableCloudStore {}
 
 @MainActor
 enum TablePreferences {
+    /// Read configuration without constructing or synchronizing the live preference store.
+    static let cloudConfigured: Bool = {
+        guard let task = SecTaskCreateFromSelf(nil) else { return false }
+        return SecTaskCopyValueForEntitlement(task, "com.apple.developer.ubiquity-kvstore-identifier" as CFString, nil) != nil
+    }()
+
     static let cloud: NSUbiquitousKeyValueStore? = {
-        guard let task = SecTaskCreateFromSelf(nil),
-              SecTaskCopyValueForEntitlement(task, "com.apple.developer.ubiquity-kvstore-identifier" as CFString, nil) != nil
-        else { return nil }
+        guard cloudConfigured else { return nil }
         let store = NSUbiquitousKeyValueStore.default
         store.synchronize()
         return store

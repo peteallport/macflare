@@ -108,12 +108,12 @@ struct MacflareTools: ViewModifier {
                     CommandPalette(actions: actions, choose: choose)
                 case .diagnostics:
                     #if DEBUG
-                    DiagnosticsCenter(report: $report) {
+                    DiagnosticsCenter(report: $report, requests: auth.requestHistory) {
                         afterDismiss = { panel = .catalog }
                         panel = nil
                     }
                     #else
-                    DiagnosticsCenter(report: $report)
+                    DiagnosticsCenter(report: $report, requests: auth.requestHistory)
                     #endif
                 #if DEBUG
                 case .catalog, .replay:

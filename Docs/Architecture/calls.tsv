@@ -1,4 +1,5 @@
 Caller	Possible Callee	Source
+activity	matching	Packages/MacflareKit/Sources/MacflareKit/View/Diagnostics/DiagnosticsCenter.swift
 append	append	Packages/MacflareKit/Sources/MacflareKit/View/Diagnostics/ResourceReplay.swift
 arrange	sizeThatFits	Packages/MacflareKit/Sources/MacflareKit/View/Resources/SidebarTags.swift
 authorize	authorizationCode	Packages/MacflareKit/Sources/MacflareKit/Controller/Authentication/CloudflareAuthManager.swift
@@ -35,6 +36,7 @@ copyRows	copy	Packages/MacflareKit/Sources/MacflareKit/View/Resources/ResourceLi
 copyRows	title	Packages/MacflareKit/Sources/MacflareKit/View/Resources/ResourceList.swift
 currentTags	pages	Packages/MacflareKit/Sources/MacflareKit/Model/Resources/Network/ResourceInventory.swift
 decode	decode	Packages/MacflareKit/Sources/MacflareKit/Previews/Support/DebugSettings.swift
+delete	delete	Packages/MacflareKit/Sources/MacflareKit/Model/Security/SessionStorageMonitor.swift
 encode	encode	Packages/MacflareKit/Sources/MacflareKit/Model/Authentication/AuthToken.swift
 encode	encode	Packages/MacflareKit/Sources/MacflareKit/Model/Resources/Network/TagWriter.swift
 enqueue	list	Packages/MacflareKit/Sources/MacflareKit/Model/Resources/Network/ProductCatalog.swift
@@ -43,6 +45,7 @@ exchange	postToken	Packages/MacflareKit/Sources/MacflareKit/Controller/Authentic
 expanded	load	Packages/MacflareKit/Sources/MacflareKit/Model/Resources/Network/ProductCatalog.swift
 expireSession	beginNewGeneration	Packages/MacflareKit/Sources/MacflareKit/Controller/Authentication/CloudflareAuthManager.swift
 expireSession	delete	Packages/MacflareKit/Sources/MacflareKit/Controller/Authentication/CloudflareAuthManager.swift
+export	text	Packages/MacflareKit/Sources/MacflareKit/View/Diagnostics/DiagnosticsCenter.swift
 finish	cancel	Packages/MacflareKit/Sources/MacflareKit/Model/Authentication/Network/OAuthWebSession.swift
 formRequest	data	Packages/MacflareKit/Sources/MacflareKit/Controller/Authentication/CloudflareAuthManager.swift
 get	send	Packages/MacflareKit/Sources/MacflareKit/Model/Network/CloudflareAPIClient.swift
@@ -61,6 +64,7 @@ list	query	Packages/MacflareKit/Sources/MacflareKit/Model/Resources/Network/Prod
 load	append	Packages/MacflareKit/Sources/MacflareKit/Model/Resources/Network/ResourceInventory.swift
 load	decode	Packages/MacflareKit/Sources/MacflareKit/Model/Security/KeychainStore.swift
 load	issue	Packages/MacflareKit/Sources/MacflareKit/Model/Resources/Network/ResourceInventory.swift
+load	load	Packages/MacflareKit/Sources/MacflareKit/Model/Security/SessionStorageMonitor.swift
 load	pages	Packages/MacflareKit/Sources/MacflareKit/Model/Resources/Network/ResourceInventory.swift
 load	record	Packages/MacflareKit/Sources/MacflareKit/View/Diagnostics/ResourceReplay.swift
 load	reset	Packages/MacflareKit/Sources/MacflareKit/View/Diagnostics/ResourceReplay.swift
@@ -86,6 +90,7 @@ matches	key	Packages/MacflareKit/Sources/MacflareKit/Model/Resources/Resource.sw
 matches	matches	Packages/MacflareKit/Sources/MacflareKit/Model/Resources/Resource.swift
 matches	matches	Packages/MacflareKit/Sources/MacflareKit/View/Resources/ResourceWorkspace.swift
 matches	title	Packages/MacflareKit/Sources/MacflareKit/Model/Resources/Resource.swift
+measure	append	Packages/MacflareKit/Sources/MacflareKit/Model/Network/RequestHistory.swift
 open	append	Packages/MacflareKit/Sources/MacflareKit/View/Diagnostics/MacflareTools.swift
 pages	append	Packages/MacflareKit/Sources/MacflareKit/Model/Resources/Network/ResourceInventory.swift
 pages	decode	Packages/MacflareKit/Sources/MacflareKit/Model/Resources/Network/ResourceInventory.swift
@@ -146,6 +151,7 @@ save	encode	Packages/MacflareKit/Sources/MacflareKit/Model/Resources/LocalResour
 save	encode	Packages/MacflareKit/Sources/MacflareKit/Model/Security/KeychainStore.swift
 save	merge	Packages/MacflareKit/Sources/MacflareKit/Model/Security/KeychainStore.swift
 save	reload	Packages/MacflareKit/Sources/MacflareKit/Model/Resources/LocalResourceChanges.swift
+save	save	Packages/MacflareKit/Sources/MacflareKit/Model/Security/SessionStorageMonitor.swift
 sections	append	Packages/MacflareKit/Sources/MacflareKit/Model/Resources/Resource.swift
 sections	key	Packages/MacflareKit/Sources/MacflareKit/Model/Resources/Resource.swift
 sections	tagLabel	Packages/MacflareKit/Sources/MacflareKit/Model/Resources/Resource.swift

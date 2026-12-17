@@ -66,6 +66,7 @@ flowchart LR
 ## Network
 
 - [CloudflareAPIClient](../../Packages/MacflareKit/Sources/MacflareKit/Model/Network/CloudflareAPIClient.swift)
+- [RequestHistory](../../Packages/MacflareKit/Sources/MacflareKit/Model/Network/RequestHistory.swift)
 
 ## Resources
 
@@ -90,6 +91,7 @@ flowchart LR
 ## Security
 
 - [KeychainStore](../../Packages/MacflareKit/Sources/MacflareKit/Model/Security/KeychainStore.swift)
+- [SessionStorageMonitor](../../Packages/MacflareKit/Sources/MacflareKit/Model/Security/SessionStorageMonitor.swift)
 
 ## Support
 

@@ -311,6 +311,16 @@
         }
       }
     },
+    "Cancelled": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cancelled"
+          }
+        }
+      }
+    },
     "Captured %@. This copy stays in memory until quit.": {
       "localizations": {
         "en": {
@@ -537,6 +547,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Configure the Cloudflare OAuth client and reopen Macflare to sign in."
+          }
+        }
+      }
+    },
+    "Configured, Untested": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Configured, Untested"
           }
         }
       }
@@ -971,6 +991,16 @@
         }
       }
     },
+    "Granted Reads": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Granted Reads"
+          }
+        }
+      }
+    },
     "Group By": {
       "localizations": {
         "en": {
@@ -1011,12 +1041,42 @@
         }
       }
     },
+    "Invalid Response": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Invalid Response"
+          }
+        }
+      }
+    },
     "Inventory Coverage": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Inventory Coverage"
+          }
+        }
+      }
+    },
+    "Last Access Failed": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Last Access Failed"
+          }
+        }
+      }
+    },
+    "Last Access Succeeded": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Last Access Succeeded"
           }
         }
       }
@@ -1041,6 +1101,16 @@
         }
       }
     },
+    "Live Table Preferences": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Live Table Preferences"
+          }
+        }
+      }
+    },
     "Loading accounts": {
       "localizations": {
         "en": {
@@ -1057,6 +1127,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Loading resources"
+          }
+        }
+      }
+    },
+    "Local Only": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Local Only"
           }
         }
       }
@@ -1088,6 +1168,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Manage Tags"
+          }
+        }
+      }
+    },
+    "Memory Only": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Memory Only"
           }
         }
       }
@@ -1142,6 +1232,16 @@
         }
       }
     },
+    "No Activity": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No Activity"
+          }
+        }
+      }
+    },
     "No Common Tags": {
       "localizations": {
         "en": {
@@ -1178,6 +1278,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "No Matching Commands"
+          }
+        }
+      }
+    },
+    "No Registration": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No Registration"
           }
         }
       }
@@ -1228,6 +1338,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "OK"
+          }
+        }
+      }
+    },
+    "Offline": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Offline"
           }
         }
       }
@@ -1322,6 +1442,16 @@
         }
       }
     },
+    "Recent API Requests": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recent API Requests"
+          }
+        }
+      }
+    },
     "Recent Activity": {
       "localizations": {
         "en": {
@@ -1372,6 +1502,16 @@
         }
       }
     },
+    "Registered Reads": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Registered Reads"
+          }
+        }
+      }
+    },
     "Remove": {
       "localizations": {
         "en": {
@@ -1418,6 +1558,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Replay Scenarios…"
+          }
+        }
+      }
+    },
+    "Reports include all recent activity, even when filtered. Only API status and duration are recorded. Nothing is sent automatically.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reports include all recent activity, even when filtered. Only API status and duration are recorded. Nothing is sent automatically."
           }
         }
       }
@@ -1722,6 +1872,16 @@
         }
       }
     },
+    "Search Activity and Requests": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Search Activity and Requests"
+          }
+        }
+      }
+    },
     "Search Commands": {
       "localizations": {
         "en": {
@@ -1768,6 +1928,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Selection"
+          }
+        }
+      }
+    },
+    "Session Keychain": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Session Keychain"
           }
         }
       }
@@ -2062,6 +2232,26 @@
         }
       }
     },
+    "Timed Out": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Timed Out"
+          }
+        }
+      }
+    },
+    "Transport Failed": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Transport Failed"
+          }
+        }
+      }
+    },
     "Type": {
       "localizations": {
         "en": {
@@ -2098,6 +2288,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "UI Catalog…"
+          }
+        }
+      }
+    },
+    "Unknown": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unknown"
           }
         }
       }
@@ -2188,6 +2388,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Worktree: %@"
+          }
+        }
+      }
+    },
+    "iCloud Configured": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iCloud Configured"
           }
         }
       }

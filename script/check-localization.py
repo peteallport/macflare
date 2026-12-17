@@ -13,7 +13,21 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 CATALOG = ROOT / "Packages/MacflareKit/Sources/MacflareKit/Resources/Localizable.xcstrings"
-FORMAT = re.compile(r"%(?:\d+\$)?(lld|llu|ld|lu|d|u|f|@)")
+FORMAT = re.compile(r"%%|%(?:(\d+)\$)?[-+#0 ]*\d*(?:\.\d+)?(lld|llu|ld|lu|d|u|f|@)")
+
+
+def placeholders(value):
+    """Require each translated placeholder to retain its original argument position and type."""
+    index = 0
+    result = Counter()
+    for match in FORMAT.finditer(value):
+        position, kind = match.groups()
+        if not kind:
+            continue
+        if position is None:
+            index += 1
+        result[(int(position) if position is not None else index, kind)] += 1
+    return result
 
 
 def read_json(path):
@@ -30,7 +44,7 @@ def compiler_keys(root):
     keys = set()
     for path in root.rglob("*.stringsdata"):
         data = read_json(path)
-        if "/Sources/MacflareKit/" not in data.get("source", ""):
+        if "/Sources/MacflareKit/" not in "/" + data.get("source", ""):
             continue
         keys.update(record["key"] for record in data.get("tables", {}).get("Localizable", []))
     if not keys:
@@ -66,7 +80,7 @@ def main():
             if not values or any(not unit.get("value", "").strip() or unit.get("state") != "translated" for unit in values):
                 errors.append(f"{locale}: missing translation for {key}")
             for unit in values:
-                if Counter(FORMAT.findall(unit["value"])) != Counter(FORMAT.findall(key)):
+                if placeholders(unit.get("value", "")) != placeholders(key):
                     errors.append(f"{locale}: mismatched placeholders for {key}")
     if args.build:
         for key in sorted(compiler_keys(args.build).difference(strings)):

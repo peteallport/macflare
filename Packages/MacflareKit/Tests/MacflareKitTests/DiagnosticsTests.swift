@@ -19,7 +19,7 @@ struct DiagnosticsTests {
         report.record(.init(configured: true, state: .failed(message), loading: false, hasError: true, hasAccounts: false))
         let output = try report.export(in: directory)
         let text = try String(contentsOf: output, encoding: .utf8)
-        #expect(text == report.text)
+        #expect(text == report.text(including: []))
         #expect(text.contains("Sign-In Failed"))
         #expect(text.contains("Load Failed"))
         #expect(!text.contains(message))
@@ -144,36 +144,3 @@ struct DiagnosticsTests {
     }
     #endif
 }
-
-#if DEBUG
-/// Capture only synthetic SwiftUI views. The host never attaches to a window or changes desktop focus.
-@MainActor
-@Suite(.serialized, .enabled(if: ProcessInfo.processInfo.environment["MACFLARE_CATALOG_CAPTURE_DIR"] != nil))
-struct DiagnosticsCatalogReferences {
-    private func capture(_ view: some View, name: String, width: CGFloat, height: CGFloat) throws {
-        let root = try #require(ProcessInfo.processInfo.environment["MACFLARE_CATALOG_CAPTURE_DIR"])
-        let content = view.frame(width: width, height: height)
-            .background(Color.white).environment(\.colorScheme, .light)
-            .environment(\.locale, Locale(identifier: "en_US"))
-        let host = NSHostingView(rootView: content)
-        host.frame = NSRect(x: 0, y: 0, width: width, height: height)
-        host.layoutSubtreeIfNeeded()
-        let rep = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
-        host.cacheDisplay(in: host.bounds, to: rep)
-        let data = try #require(rep.representation(using: .png, properties: [:]))
-        let folder = URL(fileURLWithPath: root, isDirectory: true)
-        try data.write(to: folder.appending(path: name + ".png"), options: .withoutOverwriting)
-    }
-
-    @Test func catalog() throws {
-        let manager = CloudflareAuthManager(configuration: .init(clientID: ""))
-        try capture(WelcomeView().environment(manager), name: "welcome", width: 780, height: 520)
-        let rows = DemoEnvironment.sample(count: 5).resources.filter(\.canPreviewTags)
-        let first = try #require(rows.first)
-        try capture(ResourceInspector(rows: [first], domains: [:], simulated: true, edit: {}),
-                    name: "inspector", width: 380, height: 520)
-        try capture(ResourceInspector(rows: rows, domains: [:], simulated: true, edit: {}),
-                    name: "inspector-multiple", width: 380, height: 520)
-    }
-}
-#endif

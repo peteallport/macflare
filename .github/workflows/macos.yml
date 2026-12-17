@@ -19,7 +19,7 @@ jobs:
   build-and-test:
     name: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'Full Coverage Suite' || 'Critical Coverage Suite' }}
     runs-on: xcode-27
-    timeout-minutes: 20
+    timeout-minutes: 35
     env:
       # Keep the compiler explicit when the hosted image's default changes.
       DEVELOPER_DIR: /Applications/Xcode_27.app/Contents/Developer
@@ -96,7 +96,7 @@ jobs:
           bin/macflare architecture --check
           mkdir -p "$MACFLARE_REPORT_DIR"
           export MACFLARE_CATALOG_CAPTURE_DIR="$MACFLARE_REPORT_DIR"
-          swift test --package-path Packages/MacflareKit --disable-automatic-resolution
+          swift test --package-path Packages/MacflareKit --disable-automatic-resolution --disable-dependency-cache
           python3 -B script/check-localization.py --build Packages/MacflareKit/.build
           git diff --exit-code -- Packages/MacflareKit/Package.resolved
           if [[ "$MACFLARE_FULL_COVERAGE" == 1 ]]; then
@@ -127,7 +127,7 @@ jobs:
             -parallel-testing-enabled NO \
             -derivedDataPath "$RUNNER_TEMP/macflare-derived-data" \
             -resultBundlePath "$RUNNER_TEMP/macflare-results/Debug.xcresult" \
-            -disableAutomaticPackageResolution \
+            -disablePackageRepositoryCache -disableAutomaticPackageResolution \
             -onlyUsePackageVersionsFromResolvedFile \
             MACFLARE_CODE_SIGN_ENTITLEMENTS="$RUNNER_TEMP/macflare-Debug.entitlements" \
             CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=YES CODE_SIGNING_ALLOWED=YES DEVELOPMENT_TEAM= \
@@ -147,7 +147,7 @@ jobs:
             -destination 'generic/platform=macOS' \
             -derivedDataPath "$RUNNER_TEMP/macflare-derived-data" \
             -resultBundlePath "$RUNNER_TEMP/macflare-results/Release.xcresult" \
-            -disableAutomaticPackageResolution \
+            -disablePackageRepositoryCache -disableAutomaticPackageResolution \
             -onlyUsePackageVersionsFromResolvedFile \
             ARCHS='arm64 x86_64' ONLY_ACTIVE_ARCH=NO \
             MACFLARE_CODE_SIGN_ENTITLEMENTS="$RUNNER_TEMP/macflare-Release.entitlements" \

@@ -55,6 +55,7 @@ struct CloudflareAPIClient {
     var baseURL: URL = CloudflareOAuthConfig.live.apiBaseURL
     var refreshToken: (@MainActor (String) async throws -> String)?
     var invalidateToken: (@MainActor (String) -> Void)?
+    var requestHistory: RequestHistory?
 
     private func accountsURL(page: Int) -> URL {
         var components = URLComponents(url: baseURL.appendingPathComponent("accounts"), resolvingAgainstBaseURL: false)!
@@ -174,7 +175,12 @@ struct CloudflareAPIClient {
         request.timeoutInterval = 30
         request.setValue("Bearer \(bearer)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
-        let (data, response) = try await session.data(for: request)
+        let (data, response): (Data, URLResponse)
+        if let requestHistory {
+            (data, response) = try await requestHistory.measure { try await session.data(for: request) }
+        } else {
+            (data, response) = try await session.data(for: request)
+        }
         try Task.checkCancellation()
         guard let http = response as? HTTPURLResponse else { throw CloudflareAPIError.invalidResponse }
         if http.statusCode == 401 || Self.isRejectedBearer(status: http.statusCode, data: data) {

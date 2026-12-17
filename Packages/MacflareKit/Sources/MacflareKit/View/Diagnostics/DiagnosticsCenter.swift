@@ -41,11 +41,19 @@ struct DiagnosticsReport {
         let configured: Bool
         let session: Session
         let accounts: Accounts
+        var storage = SessionStorageMonitor.Status.unconfigured
+        var cloudConfigured = false
+        var registeredReads = 0
+        var grantedReads: Int?
 
         @MainActor init(_ manager: CloudflareAuthManager) {
             self.init(configured: manager.hasRegistration, state: manager.state,
                       loading: manager.isLoadingAccounts, hasError: manager.accountError != nil,
                       hasAccounts: !manager.accounts.isEmpty)
+            storage = manager.storageStatus
+            cloudConfigured = TablePreferences.cloudConfigured
+            registeredReads = manager.registeredReadCount
+            grantedReads = manager.grantedReadCount
         }
 
         init(configured: Bool, state: AuthState, loading: Bool, hasError: Bool, hasAccounts: Bool) {
@@ -101,37 +109,65 @@ struct DiagnosticsReport {
             fields.append(("OAuth Registration", status.configured ? "Available" : "Unavailable"))
             fields.append(("Session", status.session.rawValue))
             fields.append(("Accounts", status.accounts.rawValue))
+            fields.append(("Session Keychain", status.storage.rawValue))
+            fields.append(("Live Table Preferences", status.cloudConfigured ? "iCloud Configured" : "Local Only"))
+            fields.append(("Registered Reads", String(status.registeredReads)))
+            fields.append(("Granted Reads", status.grantedReads.map(String.init) ?? "Unknown"))
         }
         return fields
     }
 
     var events: [String] {
-        history.map { "\($0.session.rawValue) · Accounts: \($0.accounts.rawValue)" }
+        history.map { status in
+            let grant = status.grantedReads.map(String.init) ?? "Unknown"
+            return "\(status.session.rawValue) · Accounts: \(status.accounts.rawValue) · Keychain: \(status.storage.rawValue) · Granted Reads: \(grant)"
+        }
     }
 
-    var text: String {
+    static func matching(_ rows: [String], query: String) -> [String] {
+        let terms = query.split(whereSeparator: \.isWhitespace)
+        return rows.filter { row in terms.allSatisfy { row.localizedCaseInsensitiveContains(String($0)) } }
+    }
+
+    func text(including requests: [RequestHistory.Entry]) -> String {
         let lines = summary.map { "\($0.label): \($0.value)" }
-        return (lines + ["", "Recent Activity (Oldest First)"] + events).joined(separator: "\n")
+        let activity = lines + ["", "Recent Activity (Oldest First)"] + events
+        return (activity + ["", "API Requests (Oldest First)"] + requests.map(\.text)).joined(separator: "\n")
     }
 
     /// User-selected files are read-only in the sandbox. Reveal a local copy without broadening access.
-    func export(in directory: URL) throws -> URL {
+    func export(in directory: URL, including requests: [RequestHistory.Entry] = []) throws -> URL {
         let folder = directory.appending(path: "Diagnostics", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let url = folder.appending(path: "Macflare Diagnostics \(UUID().uuidString.prefix(8)).txt")
-        try Data(text.utf8).write(to: url, options: .withoutOverwriting)
+        try Data(text(including: requests).utf8).write(to: url, options: .withoutOverwriting)
         return url
     }
 }
 
 struct DiagnosticsCenter: View {
     @Binding var report: DiagnosticsReport
+    let requests: RequestHistory
+    @State private var query = ""
     #if DEBUG
     let catalog: () -> Void
     #endif
     @Environment(\.dismiss) private var dismiss
     @State private var copyConfirmed = false
     @State private var exportFailed = false
+
+    private func activity(_ items: [String]) -> some View {
+        let matches = DiagnosticsReport.matching(items, query: query)
+        return Group {
+            if matches.isEmpty {
+                Text(items.isEmpty ? "No Activity" : "No Matches").foregroundStyle(.secondary)
+            } else {
+                ForEach(Array(matches.reversed().enumerated()), id: \.offset) { _, entry in
+                    Text(entry).monospacedDigit()
+                }
+            }
+        }
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -149,17 +185,26 @@ struct DiagnosticsCenter: View {
                     }
                 }
                 Section {
-                    ForEach(Array(report.events.enumerated().reversed()), id: \.offset) { index, event in
-                        LabeledContent("Event \(index + 1)", value: event)
-                    }
+                    TextField("Search Activity and Requests", text: $query)
+                        .textFieldStyle(.roundedBorder)
+                    activity(report.events)
                 } header: {
                     HStack {
                         Text("Recent Activity")
                         Spacer()
-                        Button("Clear History") { report.clear() }.disabled(report.history.count < 2)
+                        Button("Clear History") {
+                            report.clear()
+                            requests.clear()
+                        }
+                        .disabled(report.history.count < 2 && requests.entries.isEmpty)
                     }
+                }
+                Section {
+                    activity(requests.entries.map(\.text))
+                } header: {
+                    Text("Recent API Requests")
                 } footer: {
-                    Text("Reports include the status and activity shown here. Nothing is sent automatically.")
+                    Text("Reports include all recent activity, even when filtered. Only API status and duration are recorded. Nothing is sent automatically.")
                 }
             }
             .formStyle(.grouped)
@@ -171,13 +216,13 @@ struct DiagnosticsCenter: View {
                 #endif
                 Spacer()
                 Button(copyConfirmed ? "Copied" : "Copy Report", systemImage: "doc.on.doc") {
-                    ResourceClipboard.copy(report.text)
+                    ResourceClipboard.copy(report.text(including: requests.entries))
                     copyConfirmed = true
                 }
-                .onChange(of: report.text) { copyConfirmed = false }
+                .onChange(of: report.text(including: requests.entries)) { copyConfirmed = false }
                 Button("Export Report…", systemImage: "square.and.arrow.up") {
                     do {
-                        let file = try report.export(in: .applicationSupportDirectory)
+                        let file = try report.export(in: .applicationSupportDirectory, including: requests.entries)
                         NSWorkspace.shared.activateFileViewerSelecting([file])
                     } catch {
                         exportFailed = true
@@ -192,7 +237,7 @@ struct DiagnosticsCenter: View {
             }
             .padding()
         }
-        .frame(width: 510, height: 495)
+        .frame(minWidth: 510, idealWidth: 550, minHeight: 460, idealHeight: 620)
         .accessibilityIdentifier("diagnosticsCenter")
     }
 }

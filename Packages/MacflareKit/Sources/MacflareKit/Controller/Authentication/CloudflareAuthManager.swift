@@ -23,11 +23,15 @@ final class CloudflareAuthManager {
     private(set) var canRetrySignOut = false
 
     @ObservationIgnored private let authorizer: any OAuthRedirectAuthorizing
-    @ObservationIgnored private let keychain: (any AuthTokenStoring)?
+    let requestHistory = RequestHistory()
+    @ObservationIgnored private let keychain: SessionStorageMonitor?
     @ObservationIgnored private let urlSession: URLSession
     @ObservationIgnored private let configuration: CloudflareOAuthConfig
     @ObservationIgnored private let now: @MainActor () -> Date
-    @ObservationIgnored private var token: AuthToken?
+    @ObservationIgnored private var token: AuthToken? {
+        didSet { grantedReadCount = grantedScopes.map(Self.readCount) }
+    }
+    private(set) var grantedReadCount: Int?
     @ObservationIgnored private var generation = 0
     @ObservationIgnored private var refreshTask: Task<AuthToken, Error>?
     @ObservationIgnored private var refreshID: UUID?
@@ -44,13 +48,24 @@ final class CloudflareAuthManager {
         now: @escaping @MainActor () -> Date = Date.init
     ) {
         self.authorizer = authorizer ?? WebAuthenticationSessionAuthorizer()
-        self.keychain = keychain ?? KeychainStore(clientID: configuration.clientID)
+        let storage = keychain ?? KeychainStore(clientID: configuration.clientID)
+        self.keychain = storage.map { SessionStorageMonitor($0) }
         self.urlSession = urlSession
         self.configuration = configuration
         self.now = now
     }
 
     var hasRegistration: Bool { configuration.isConfigured }
+
+    var storageStatus: SessionStorageMonitor.Status {
+        keychain?.status ?? (hasRegistration ? .memory : .unconfigured)
+    }
+
+    var registeredReadCount: Int { hasRegistration ? Self.readCount(requestedScopes) : 0 }
+
+    nonisolated static func readCount(_ scopes: Set<String>) -> Int {
+        scopes.intersection(CloudflareOAuthConfig.resourceScopes + ["account-settings.read"]).count
+    }
 
     var canRetrySession: Bool {
         !state.isAuthenticating && !state.isSignedIn && (token != nil || shouldRetryRestore)
@@ -116,7 +131,8 @@ final class CloudflareAuthManager {
                 guard let self, self.generation == expectedGeneration,
                       self.token?.accessToken == rejectedToken else { return }
                 self.expireSession()
-            }
+            },
+            requestHistory: requestHistory
         )
     }
 
@@ -160,7 +176,7 @@ final class CloudflareAuthManager {
                 return
             }
             let client = CloudflareAPIClient(tokenProvider: { replacement.accessToken },
-                                             session: urlSession, baseURL: configuration.apiBaseURL)
+                                             session: urlSession, baseURL: configuration.apiBaseURL, requestHistory: requestHistory)
             let available = try await client.loadAccounts()
             try checkGeneration(expected)
             guard available.contains(where: { $0.id == account }) else {
