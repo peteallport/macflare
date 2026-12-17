@@ -215,8 +215,9 @@ final class ConnectorRunner {
             args += ["--config", file.url.path, "run"]
         } else {
             guard let secret = try credential ?? token(id), !secret.isEmpty else {
-                throw TunnelProblem("Connect this tunnel to this Mac from its Cloudflare account first.")
+                throw TunnelProblem("Connect this tunnel using a connector token or its Cloudflare account.")
             }
+            guard try ConnectorSetup.tunnelID(for: secret) == id else { throw TunnelProblem.changed }
             environment["TUNNEL_TOKEN"] = secret
             args += ["run"]
         }

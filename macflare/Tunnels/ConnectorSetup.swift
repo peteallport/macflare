@@ -16,6 +16,21 @@ struct LocalCredential: Codable {
 
 @MainActor
 enum ConnectorSetup {
+    /// Check the identifier locally for preview. Only Cloudflare can authenticate the token.
+    static func tunnelID(for token: String) throws -> String {
+        struct Payload: Decodable {
+            let a: String
+            let t: UUID
+            let s: Data
+        }
+        guard token.utf8.count < 16384, let data = Data(base64Encoded: token),
+              let payload = try? JSONDecoder().decode(Payload.self, from: data),
+              !payload.a.isEmpty, !payload.s.isEmpty else {
+            throw TunnelProblem("Enter a connector token for a remotely managed tunnel.")
+        }
+        return payload.t.uuidString.lowercased()
+    }
+
     static func createLocal(_ name: String, api: TunnelAPI) async throws -> NamedTunnel {
         let folder = TunnelFolders.managed
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])

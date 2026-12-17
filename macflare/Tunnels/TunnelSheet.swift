@@ -14,6 +14,7 @@ struct TunnelSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var draft = ""
     @State private var name = ""
+    @State private var connectorToken = ""
     @State private var local = false
     @State private var access: QuickAccess?
     @State private var audience = ""
@@ -116,7 +117,7 @@ struct TunnelSheet: View {
         if committed { return "Retry DNS" }
         if !preview { return "Preview" }
         switch action {
-        case .quick: return "Start Tunnel"
+        case .quick, .connect: return "Start Tunnel"
         case .delete: return "Delete From Cloudflare"
         case .remove: return "Remove From This Mac"
         case .file: return changes.isEmpty ? "Save on This Mac" : "Save Configuration and DNS"
@@ -139,6 +140,13 @@ struct TunnelSheet: View {
                               prompt: Text(access == .domains ? "example.com" : "name@example.com"))
                 }
             }.formStyle(.grouped)
+        case .connect:
+            SecureField("Tunnel Token", text: $connectorToken)
+            Text("Only use a token you trust. The tunnel owner controls which services on this Mac become reachable.")
+            Text(KeychainStore.signedApplicationID == nil
+                ? "This build keeps the token in memory until you quit."
+                : "Macflare saves the token in this Mac’s Keychain when you start the connector.")
+            .foregroundStyle(.secondary)
         case .create:
             Form {
                 TextField("Tunnel Name", text: $name)
@@ -178,6 +186,10 @@ struct TunnelSheet: View {
                         Text(access?.rawValue ?? "")
                         if access != .anyone { Text(audience) }
                         Text("Sharing continues after you quit Macflare. Stop the tunnel to expire its link.")
+                    case .connect:
+                        Text("Tunnel ID").bold()
+                        Text(name).font(.body.monospaced())
+                        Text("This connector will keep running after you quit Macflare.")
                     case .create:
                         Text("Create \(name) · \(local ? "This Mac" : "Cloudflare")")
                     case let .rename(row): Text("\(row.name) → \(name)")
@@ -295,6 +307,9 @@ struct TunnelSheet: View {
         case .create, .rename:
             name = name.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !name.isEmpty else { throw TunnelProblem("Enter a tunnel name.") }
+        case .connect:
+            connectorToken = connectorToken.trimmingCharacters(in: .whitespacesAndNewlines)
+            name = try ConnectorSetup.tunnelID(for: connectorToken)
         case .quick:
             _ = try QuickAccess.arguments(origin: origin, access: access, audience: audience)
         case .file:
@@ -340,6 +355,13 @@ struct TunnelSheet: View {
     private func save() async throws {
         let runner = ConnectorRunner.shared
         switch action {
+        case .connect:
+            guard try ConnectorSetup.tunnelID(for: connectorToken) == name else { throw TunnelProblem.changed }
+            guard try runner.token(name) == nil else {
+                throw TunnelProblem("This tunnel already has a saved token. Start it from This Mac.")
+            }
+            try runner.start(id: name, name: name, credential: connectorToken)
+            connectorToken = ""
         case .quick:
             let args = try QuickAccess.arguments(origin: origin, access: access, audience: audience)
             try runner.start(id: "quick-" + UUID().uuidString, name: origin, quick: args)

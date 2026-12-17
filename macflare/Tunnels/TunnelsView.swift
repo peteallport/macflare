@@ -22,12 +22,13 @@ extension CloudflareAuthManager {
 }
 
 enum TunnelAction: Identifiable {
-    case quick, create, rename(NamedTunnel), config(NamedTunnel), file(TunnelFile)
+    case quick, connect, create, rename(NamedTunnel), config(NamedTunnel), file(TunnelFile)
     case routes(NamedTunnel), delete(NamedTunnel), remove(TunnelRow), boot(TunnelRow)
 
     var id: String {
         switch self {
         case .quick: "New Quick Tunnel"
+        case .connect: "Connect With Token"
         case .create: "New Named Tunnel"
         case .rename: "Rename Tunnel"
         case .config: "Cloudflare Configuration"
@@ -139,6 +140,7 @@ struct TunnelsView: View {
             Menu {
                 Button("Quick Tunnel…") { action = .quick }.disabled(!runner.available)
                 Button("Named Tunnel…") { action = .create }.disabled(account == nil)
+                Button("Connect With Token…") { action = .connect }.disabled(!runner.available)
                 Divider()
                 Button("Choose Configuration Folder…", action: chooseFolder)
                 Button("Check Local Metrics Port…") { editingPort = true }

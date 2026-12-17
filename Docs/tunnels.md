@@ -8,7 +8,9 @@ The app checks cloudflared diagnostics on loopback ports 20241 through 20245, po
 
 ## Named tunnels
 
-Choose **New Tunnel → Named Tunnel** and choose where to keep its configuration. Creating a named tunnel registers it in the selected Cloudflare account. Starting a connector is a separate action. Remotely managed connector tokens use the app’s non-synchronizing Data Protection Keychain in provisioned builds and memory in ad hoc builds. Locally managed tunnels use cloudflared’s credential JSON alongside the YAML in the app’s private support directory. Protect these files as secrets. Removing a configuration does not delete external credentials or shared files.
+Choose **New Tunnel → Named Tunnel** and choose where to keep its configuration. Creating a named tunnel registers it in the selected Cloudflare account. Starting a connector is a separate action. For an existing remotely managed tunnel, choose **New Tunnel → Connect With Token** even when signed out. Review the tunnel ID before starting. Only use a token from a trusted source. The tunnel owner controls which local services become reachable. The preview checks the token format locally. Authentication happens when the connector runs.
+
+Remotely managed connector tokens use the app’s non-synchronizing Data Protection Keychain in provisioned builds and memory in ad hoc builds. Locally managed tunnels use cloudflared’s credential JSON alongside the YAML in the app’s private support directory. Protect these files as secrets. Removing a configuration does not delete external credentials or shared files.
 
 The settings form and raw editor share a draft. Native YAML edits regenerate formatting and can drop comments. Review the complete output before saving. The local parser supports block mappings, sequences, and JSON flow values. Unsupported syntax such as anchors, multiline scalars, and embedded token configurations can cause partial coverage. Local ingress validation uses the packaged helper. Restart a running connector to apply local configuration edits.
 

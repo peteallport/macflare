@@ -25,6 +25,16 @@ struct TunnelTests {
         """
     }
 
+    @MainActor @Test func signedOutTokenPreviewUsesOnlyTunnelIdentity() throws {
+        let secret = Data(repeating: 1, count: 32).base64EncodedString()
+        let token = try JSONEncoder().encode(["a": "fixture", "t": id, "s": secret]).base64EncodedString()
+        #expect(try ConnectorSetup.tunnelID(for: token) == id)
+        let missing = try JSONEncoder().encode(["a": "fixture", "t": id]).base64EncodedString()
+        for invalid in ["", id, missing, token + "!", String(repeating: "a", count: 16384)] {
+            #expect(throws: TunnelProblem.self) { try ConnectorSetup.tunnelID(for: invalid) }
+        }
+    }
+
     @Test func yamlRoundTrip() throws {
         let doc = try TunnelYAML.decode(yaml).validated()
         #expect(doc.routes.count == 2)
