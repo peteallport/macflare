@@ -333,7 +333,6 @@ struct TunnelsView: View {
                 NamedTunnel(id: "preview", name: "Preview", status: "inactive", config_src: "local"),
                 NamedTunnel(id: "staging", name: "Staging", status: "degraded", config_src: "cloudflare"),
             ]
-            selected = "sample"
             diagnostics = [.init(port: 20241, tunnel: "sample", connector: "demo-west", quick: nil, ready: true),
                            .init(port: 20242, tunnel: nil, connector: nil, quick: URL(string: "https://sample.trycloudflare.com"), ready: true)]
             return

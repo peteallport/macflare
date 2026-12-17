@@ -180,15 +180,21 @@ struct TunnelTests {
         for _ in 0 ..< 20 {
             try await Task.sleep(for: .milliseconds(50))
             window.layoutIfNeeded()
-            if let table = findTable(host.view), table.numberOfRows == 5, table.selectedRow == 0 { break }
+            if findTable(host.view)?.numberOfRows == 5 { break }
         }
         let table = try #require(findTable(host.view))
         #expect(table.numberOfRows == 5)
         #expect(table.tableColumns.count >= 4)
         #expect(table.visibleRect.height > 300)
-        #expect(table.selectedRow == 0)
+        #expect(table.selectedRowIndexes.isEmpty)
+        let fullWidth = table.visibleRect.width
         table.selectRowIndexes(IndexSet(integer: 1), byExtendingSelection: false)
-        try await Task.sleep(for: .milliseconds(120))
+        for _ in 0 ..< 20 {
+            try await Task.sleep(for: .milliseconds(50))
+            window.layoutIfNeeded()
+            if table.visibleRect.width < fullWidth { break }
+        }
         #expect(table.selectedRow == 1)
+        #expect(table.visibleRect.width < fullWidth)
     }
 }
