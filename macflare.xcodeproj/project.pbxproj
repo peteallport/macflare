@@ -130,7 +130,6 @@
 			);
 			fileSystemSynchronizedGroups = (
 				0D320EF52E0B5DF70097D696 /* macflare */,
-				0D8161802E18AD8200ADBEC0 /* Localizable.xcstrings */,
 			);
 			name = macflare;
 			packageProductDependencies = (
