@@ -1,6 +1,9 @@
-name: macOS
+name: macOS Coverage
 
 on:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 10 * * *'
   pull_request:
   push:
     branches: [main]
@@ -14,7 +17,7 @@ concurrency:
 
 jobs:
   build-and-test:
-    name: Debug tests and Release build
+    name: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'Full Coverage Suite' || 'Critical Coverage Suite' }}
     runs-on: xcode-27
     timeout-minutes: 20
     env:
@@ -84,6 +87,32 @@ jobs:
       - name: Validate full committed snapshot
         run: .githooks/pre-commit --all
 
+      - name: Check architecture and package behavior
+        env:
+          MACFLARE_FULL_COVERAGE: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && '1' || '0' }}
+          MACFLARE_REPORT_DIR: ${{ runner.temp }}/macflare-visual
+          MACFLARE_BASELINE_DIR: ${{ github.workspace }}/VisualReferences
+        run: |
+          bin/macflare architecture --check
+          mkdir -p "$MACFLARE_REPORT_DIR"
+          export MACFLARE_CATALOG_CAPTURE_DIR="$MACFLARE_REPORT_DIR"
+          swift test --package-path Packages/MacflareKit --disable-automatic-resolution
+          python3 -B script/check-localization.py --build Packages/MacflareKit/.build
+          git diff --exit-code -- Packages/MacflareKit/Package.resolved
+          if [[ "$MACFLARE_FULL_COVERAGE" == 1 ]]; then
+            python3 -B script/performance.py "$MACFLARE_REPORT_DIR"
+          fi
+
+      - name: Preserve synthetic comparisons
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: synthetic-visual-references
+          path: |
+            ${{ runner.temp }}/macflare-visual/*.png
+            ${{ runner.temp }}/macflare-visual/performance.json
+          retention-days: 14
+
       - name: Build and test Debug
         run: |
           set -euo pipefail
@@ -92,7 +121,7 @@ jobs:
           python3 script/prepare_ad_hoc_entitlements.py Debug "$RUNNER_TEMP/macflare-Debug.entitlements"
           xcodebuild test \
             -project macflare.xcodeproj \
-            -scheme macflare \
+            -scheme "Macflare Community" \
             -configuration Debug \
             -destination 'platform=macOS' \
             -parallel-testing-enabled NO \
@@ -113,7 +142,7 @@ jobs:
           python3 script/prepare_ad_hoc_entitlements.py Release "$RUNNER_TEMP/macflare-Release.entitlements"
           xcodebuild build \
             -project macflare.xcodeproj \
-            -scheme macflare \
+            -scheme "Macflare Community" \
             -configuration Release \
             -destination 'generic/platform=macOS' \
             -derivedDataPath "$RUNNER_TEMP/macflare-derived-data" \
@@ -124,6 +153,9 @@ jobs:
             MACFLARE_CODE_SIGN_ENTITLEMENTS="$RUNNER_TEMP/macflare-Release.entitlements" \
             CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=YES CODE_SIGNING_ALLOWED=YES DEVELOPMENT_TEAM= \
             2>&1 | tee "$RUNNER_TEMP/macflare-results/Release.log"
+
+      - name: Verify Release contents
+        run: python3 -B script/check-release.py "$RUNNER_TEMP/macflare-derived-data/Build/Products/Release/macflare.app"
 
       - name: Verify dependency resolution did not change
         if: always()

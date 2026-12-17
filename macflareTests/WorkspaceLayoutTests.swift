@@ -7,7 +7,7 @@
 
 import SwiftUI
 import Testing
-@testable import macflare
+@testable import MacflareKit
 
 @MainActor
 struct WorkspaceLayoutTests {

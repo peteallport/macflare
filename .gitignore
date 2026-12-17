@@ -95,7 +95,6 @@ build/
 
 # Swift Package Manager
 .build/
-Packages/
 Package.pins
 # Keep the application dependency lockfile in source control.
 *.xcodeproj/xcuserdata/
@@ -170,3 +169,5 @@ Signing.xcconfig
 *.pem
 *.keychain-db
 AuthKey_*
+
+.swiftpm/

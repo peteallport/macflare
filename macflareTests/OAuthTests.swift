@@ -10,7 +10,7 @@
 import Foundation
 import Security
 import Testing
-@testable import macflare
+@testable import MacflareKit
 
 @MainActor
 struct OAuthTests {
