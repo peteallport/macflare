@@ -1,6 +1,6 @@
 # Contributing to macflare
 
-Macflare is a native macOS prototype with PKCE sign-in, a read-only Resource Workspace, session refresh, and sign-out.
+Macflare is a native macOS prototype with PKCE sign-in, a Resource Workspace, tunnel management, session refresh, and sign-out.
 
 ## Toolchain and platforms
 
@@ -100,6 +100,19 @@ Save a view to reload it. To relaunch with a watcher already running, use `./scr
 
 The reloadable app uses sample data and a separate ad hoc identity. Swapify disables App Sandbox and hardened runtime only for its Debug process. Keep the private `.swapify/` directory local. Use the wrapper so Xcode receives the fixture settings and locked packages. Use `./script/build_and_run.sh --verify` for live sign-in, Keychain, iCloud, and Dock testing. Regular Debug and Release builds retain sandboxing and hardened runtime. Release also retains library validation and omits debugger access. The existing Inject integration remains Debug-only.
 
+## Packaging the tunnel connector
+
+The development launcher’s signed build modes run `script/Tunnels/prepare.sh` before Xcode. It downloads the Apache-2.0 license and the macOS arm64 and amd64 archives from the [cloudflared 2026.10.1 release](https://github.com/cloudflare/cloudflared/releases/tag/2026.10.1). It verifies each SHA-256 digest and uses lipo to combine the binaries. Unchanged inputs are cached under `build/connector`. The Xcode packaging phase embeds the license, signs the helper with the build identity and sandbox inheritance, and copies the login agent definition. No binary is tracked in Git.
+
+For a manual Xcode build or the test command above, run `bash script/Tunnels/prepare.sh` and supply both build settings:
+
+```sh
+MACFLARE_CONNECTOR_BINARY="$PWD/build/connector/cloudflared" \
+MACFLARE_CONNECTOR_LICENSE="$PWD/build/connector/LICENSE"
+```
+
+Use a fresh derived-data directory when switching to a build without a helper. Plain Xcode, CI without these settings, and Swapify omit the executable. The signed helper test runs only when the tool is included. It invokes help and offline ingress validation, without publishing a service. Keep connector packaging separate from any future notarization or App Store approval.
+
 ## Signing and capabilities
 
 The checked-in project has generic bundle identifiers and empty developer team/signing identity settings. Normal Xcode builds retain the original entitlements and require an appropriate Apple development identity, team, and provisioning configuration for cloud/push capabilities. The commands above and CI explicitly override the app-only `MACFLARE_CODE_SIGN_ENTITLEMENTS` setting with a generated ad-hoc copy; test targets keep their own signing settings. The generator never changes the checked-in entitlement files. This repository does not include a distribution or notarization workflow.
@@ -112,7 +125,7 @@ SwiftFormat checks whitespace without rewriting files; SwiftLint checks a focuse
 
 Table preferences use iCloud key-value storage when the signed app has the corresponding entitlement. Provision this capability for the development App ID and keep signing overrides outside the repository. Only the build-variable form of the store identifier belongs in source control. Ad hoc builds restore preferences locally. OAuth tokens remain in the non-synchronizing Keychain on provisioned builds.
 
-Both configurations retain the original App Sandbox, incoming/outgoing networking, user-selected read-only file access, CloudKit/iCloud, and development push notification entitlements. The iCloud container identifier list is empty, and SwiftData retains its default CloudKit selection. These declarations do not establish working sync, push registration, or file import/export features. Debug alone disables library validation for injected code; Release retains library validation. Preserve the existing capability settings unless the maintainer requests a change.
+Both configurations retain the original App Sandbox, incoming/outgoing networking, user-selected read/write file access, CloudKit/iCloud, and development push notification entitlements. The iCloud container identifier list is empty, and SwiftData retains its default CloudKit selection. These declarations do not establish working sync, push registration, or file import/export features. Debug alone disables library validation for injected code; Release retains library validation. Preserve the existing capability settings unless the maintainer requests a change.
 
 ## Project structure and conventions
 

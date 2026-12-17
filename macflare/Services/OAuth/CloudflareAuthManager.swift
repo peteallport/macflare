@@ -131,10 +131,10 @@ final class CloudflareAuthManager {
 
     var canWriteTags: Bool { grantedScopes?.contains("tag.write") == true }
 
-    private func authorize(_ expectedGeneration: Int, tagWrite: Bool = false) async throws -> AuthToken {
+    private func authorize(_ expectedGeneration: Int, tagWrite: Bool = false, additional: Set<String> = []) async throws -> AuthToken {
         let pkce = PKCE()
         let expectedState = PKCE.makeState()
-        let authURL = makeAuthorizationURL(pkce: pkce, state: expectedState, tagWrite: tagWrite)
+        let authURL = makeAuthorizationURL(pkce: pkce, state: expectedState, tagWrite: tagWrite, additional: additional)
         let callback = try await authorizer.authorize(
             url: authURL,
             redirectURI: configuration.redirectURI
@@ -146,17 +146,24 @@ final class CloudflareAuthManager {
 
     /// Keep the working session until the replacement has been authorized,
     /// checked against the selected account, and saved successfully.
-    func updateAccess(account: String, tagWrite: Bool = false) async {
+    func updateAccess(account: String, tagWrite: Bool = false, tunnelScopes: Set<String> = []) async {
         guard state.isSignedIn, !updatingAccess, !isLoadingAccounts else { return }
         updatingAccess = true
         defer { updatingAccess = false }
         let expected = generation
         do {
             let wantsTags = tagWrite || canWriteTags
-            let replacement = try await authorize(expected, tagWrite: wantsTags)
+            let allowed: Set<String> = ["argotunnel.read", "argotunnel.write", "zone.read", "dns.read", "dns.write"]
+            let additional = allowed.intersection((grantedScopes ?? []).union(tunnelScopes))
+            let replacement = try await authorize(expected, tagWrite: wantsTags, additional: additional)
             try checkGeneration(expected)
             if wantsTags, replacement.scope?.split(separator: " ").contains("tag.write") != true {
                 accountError = "Cloudflare did not grant Tag Write. Check the OAuth client and account permissions."
+                return
+            }
+            let received = Set((replacement.scope ?? "").split(separator: " ").map(String.init))
+            guard additional.isSubset(of: received) else {
+                accountError = "Cloudflare did not grant the requested permissions. Check the client registration."
                 return
             }
             let client = CloudflareAPIClient(tokenProvider: { replacement.accessToken },
@@ -389,8 +396,9 @@ final class CloudflareAuthManager {
 
     // MARK: - Requests and callback validation
 
-    private func makeAuthorizationURL(pkce: PKCE, state: String, tagWrite: Bool) -> URL {
+    private func makeAuthorizationURL(pkce: PKCE, state: String, tagWrite: Bool, additional: Set<String>) -> URL {
         var scopes = configuration.scopes
+        scopes += additional.subtracting(scopes).sorted()
         if tagWrite {
             for scope in ["tag.read", "tag.write"] where !scopes.contains(scope) { scopes.append(scope) }
         }

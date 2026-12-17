@@ -35,3 +35,10 @@ Use the [offline fixture](../CONTRIBUTING.md) to inspect the workspace without a
 ## Saving Tags
 
 Enable the optional **Tag Write** permission on the registered client. Keep `readScopes` read-only. When you save tags in Live mode, Macflare requests `tag.read` and `tag.write` alongside the configured reads if write access is missing. Cancelling leaves the existing session and preview intact. Subsequent access updates retain granted tag access. Cloudflare can still deny individual writes based on account or zone permissions.
+
+
+## Tunnel access
+
+The Tunnels workspace works without a Macflare session for local actions. Register `argotunnel.read` for account discovery. Enable `argotunnel.write` as an optional scope for named tunnel changes, private routes, and [retrieving a connector token](https://developers.cloudflare.com/api/tunnels/token/methods/get/). Public hostname previews use `zone.read` and `dns.read` when DNS is included. Saving DNS changes additionally requires `dns.write`. Keep write grants out of the registration file’s `readScopes` array. Macflare requests these grants when needed and keeps the prior session if authorization fails.
+
+See [Tunnels](tunnels.md) for the distinction between account sessions and connector credentials.

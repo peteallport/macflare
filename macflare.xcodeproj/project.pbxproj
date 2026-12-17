@@ -120,6 +120,7 @@
 				0D320EEF2E0B5DF70097D696 /* Sources */,
 				0D320EF02E0B5DF70097D696 /* Frameworks */,
 				0D320EF12E0B5DF70097D696 /* Resources */,
+				734ED49A22D24F18B270C723 /* Package Tunnel Helper */,
 			);
 			buildRules = (
 			);
@@ -253,6 +254,21 @@
 		};
 /* End PBXResourcesBuildPhase section */
 
+/* Begin PBXShellScriptBuildPhase section */
+        734ED49A22D24F18B270C723 /* Package Tunnel Helper */ = {
+            isa = PBXShellScriptBuildPhase;
+            alwaysOutOfDate = 1;
+            buildActionMask = 2147483647;
+            files = ();
+            inputPaths = ("$(SRCROOT)/script/Tunnels/embed.sh", "$(SRCROOT)/script/Tunnels/Login.plist", "$(SRCROOT)/script/Tunnels/Inherit.plist", "$(MACFLARE_CONNECTOR_BINARY)", "$(MACFLARE_CONNECTOR_LICENSE)");
+            name = "Package Tunnel Helper";
+            outputPaths = ("$(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Helpers/cloudflared", "$(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Library/LaunchAgents/com.macflare.tunnels.login.plist", "$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/cloudflared-LICENSE.txt");
+            runOnlyForDeploymentPostprocessing = 0;
+            shellPath = /bin/bash;
+            shellScript = "/bin/bash \"$SRCROOT/script/Tunnels/embed.sh\"";
+        };
+/* End PBXShellScriptBuildPhase section */
+
 /* Begin PBXSourcesBuildPhase section */
 		0D320EEF2E0B5DF70097D696 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
@@ -309,6 +325,8 @@
 				INFOPLIST_KEY_CFBundleDisplayName = Macflare;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.developer-tools";
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/../Frameworks";
+				MACFLARE_CONNECTOR_BINARY = "$(SRCROOT)/script/Tunnels/embed.sh";
+				MACFLARE_CONNECTOR_LICENSE = "$(SRCROOT)/LICENSE";
 				MACFLARE_CODE_SIGN_ENTITLEMENTS = "macflare/macflare-Debug.entitlements";
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
 				MARKETING_VERSION = 1.0;
@@ -350,6 +368,8 @@
 				INFOPLIST_KEY_CFBundleDisplayName = Macflare;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.developer-tools";
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/../Frameworks";
+				MACFLARE_CONNECTOR_BINARY = "$(SRCROOT)/script/Tunnels/embed.sh";
+				MACFLARE_CONNECTOR_LICENSE = "$(SRCROOT)/LICENSE";
 				MACFLARE_CODE_SIGN_ENTITLEMENTS = macflare/macflare.entitlements;
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
 				MARKETING_VERSION = 1.0;

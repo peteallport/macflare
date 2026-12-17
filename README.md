@@ -23,16 +23,28 @@ This builds Debug without installing it. With [development signing](CONTRIBUTING
 
 - Swift 6 language mode and complete strict concurrency checking for the app and tests.
 - The updated Default app icon uses native Icon Composer artwork and Xcode-generated compatibility images for older supported macOS releases. See [app icon maintenance](CONTRIBUTING.md#app-icon).
-- Swift Package Manager with a tracked [`Package.resolved`](macflare.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved); Inject 1.5.2 is the sole third-party dependency and its integration is Debug-only.
+- Swift Package Manager with a tracked [`Package.resolved`](macflare.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved); Inject 1.5.2 is the sole Swift package dependency and its integration is Debug-only.
 - In-memory SwiftData unit tests, a welcome-screen UI test, and regression tests for staged signing, SwiftFormat, and SwiftLint validation.
 - The [macOS workflow](.github/workflows/macos.yml) runs Debug tests, a universal Release build, and Periphery. [Public-content checks](.github/workflows/quality.yml) and [CodeQL](.github/workflows/codeql.yml) run on pull requests and `main`.
-- App Sandbox with incoming/outgoing network access and user-selected read-only file access. Existing CloudKit and push notification entitlements are retained, but their application features are not implemented. Hot reload permissions are limited to Debug.
+- App Sandbox with incoming/outgoing network access and read/write access to user-selected files. Existing CloudKit and push notification entitlements are retained, but their application features are not implemented. Hot reload permissions are limited to Debug.
 
 Use short-lived feature branches and pull requests into `main`; there is no separate integration branch. See [quality and public-content policy](CONTRIBUTING.md#quality-and-public-content-policy).
 
 ## Cloudflare sign-in
 
 [Configure Cloudflare sign-in](Docs/authentication.md) to load accounts and browse resources and manage tags. Macflare uses PKCE. Provisioned builds save sessions in Keychain. Ad hoc builds keep them in memory until you quit.
+
+## Tunnels
+
+Choose **Tunnels** in the toolbar. **All** combines the selected Cloudflare account and tunnels discovered on this Mac. **Selected Account** and **This Mac** narrow the list. A healthy tunnel can have a stopped local connector if another machine is connected.
+
+![Tunnels table and inspector with sample data](Docs/Tunnels.png)
+
+- Without signing in, use **New Tunnel → Quick Tunnel** for a local HTTP service, or select an existing local configuration. Choose the audience explicitly. Public links let anyone with the URL reach the service. Restricted links use email verification.
+- **Grant Access** lets you select a configuration folder. **Partial Coverage** means discovery was incomplete. For a custom loopback metrics port, use **Check Local Metrics Port**. For processes started by another tool, Macflare displays available diagnostics and leaves stopping to that tool when ownership cannot be verified.
+- Sign in to create or delete named tunnels, change remote settings, or manage private routes. Review public hostname and DNS changes together before saving. Stopping or removing a local connector leaves the Cloudflare tunnel intact. Account deletion requires typing the tunnel name.
+
+Use the [packaged build](CONTRIBUTING.md#packaging-the-tunnel-connector) to run connectors. See [setup and limitations](Docs/tunnels.md) for local credentials, login, and administrator-assisted boot setup.
 
 ## Resource Workspace
 

@@ -33,6 +33,11 @@ app_binary="$app_bundle/Contents/MacOS/macflare"
 # Leave OAuth settings out of the build environment, arguments and bundle.
 mkdir -p "$derived_data"
 signing_arguments=(CODE_SIGNING_ALLOWED=YES CODE_SIGNING_REQUIRED=YES)
+# Build the signed app with a checksum-pinned, universal connector. The
+# fixture-only Swapify process above never receives the executable.
+bash "$repo_root/script/Tunnels/prepare.sh"
+signing_arguments+=("MACFLARE_CONNECTOR_BINARY=$repo_root/build/connector/cloudflared"
+                    "MACFLARE_CONNECTOR_LICENSE=$repo_root/build/connector/LICENSE")
 if [[ "$configuration" == Debug && -f "$shared/Signing.xcconfig" ]]; then
   signing_arguments+=(-xcconfig "$shared/Signing.xcconfig")
 elif [[ -n "${MACFLARE_DEVELOPMENT_TEAM:-}" && -n "${MACFLARE_BUNDLE_ID:-}" ]]; then

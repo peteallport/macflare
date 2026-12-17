@@ -665,6 +665,69 @@ struct CloudflareAuthManagerTests {
         #expect(fixture.store.deleteCount == 2)
     }
 
+    @Test func tunnelReadIsPaginatedAndScoped() async throws {
+        let first = UUID().uuidString
+        let second = UUID().uuidString
+        let pages = [first, second].enumerated().map { offset, id in
+            OAuthStubResponse(status: 200, body: #"{"success":true,"result":[{"id":"\#(id)","name":"Demo","config_src":"cloudflare"}],"result_info":{"page":\#(offset + 1),"total_pages":2}}"#)
+        }
+        let fixture = makeFixture(token: token(), responses: [.accounts] + pages)
+        await fixture.manager.restore()
+        let api = TunnelAPI(client: fixture.manager.makeAPIClient(), account: "account-one")
+        let rows = try await api.tunnels()
+        #expect(rows.map(\.id) == [first, second])
+        #expect(rows.allSatisfy { $0.remote })
+        let last = await fixture.server.requests.last?.url
+        #expect(last?.path.hasSuffix("/accounts/account-one/cfd_tunnel") == true)
+        #expect(last?.query?.contains("is_deleted=false") == true)
+        #expect(last?.query?.contains("page=2") == true)
+    }
+
+    @Test func tunnelConsentDoesNotDropPreviousAccess() async throws {
+        let grant = OAuthStubResponse(status: 200, body: #"{"access_token":"test-replacement","token_type":"Bearer","scope":"argotunnel.read argotunnel.write account-settings.read","expires_in":3600}"#)
+        let fixture = makeFixture(token: token(), responses: [.accounts, grant, .accounts, .refreshed])
+        await fixture.manager.restore()
+        await fixture.manager.updateAccess(account: "account-one", tunnelScopes: ["argotunnel.read", "argotunnel.write"])
+        #expect(fixture.manager.grantedScopes?.contains("argotunnel.write") == true)
+        await fixture.manager.updateAccess(account: "account-one", tunnelScopes: ["dns.write"])
+        #expect(fixture.manager.grantedScopes?.contains("argotunnel.write") == true)
+        #expect(fixture.manager.grantedScopes?.contains("dns.write") == false)
+        #expect(fixture.manager.accessRevision == 1)
+    }
+
+    @Test func deletionPreviewFindsAliasesAndProtectsConcurrentDNSChanges() async throws {
+        let id = UUID().uuidString.lowercased()
+        let zones = OAuthStubResponse(status: 200, body: #"{"success":true,"result":[{"id":"zone","name":"example.test"}],"result_info":{"total_count":1}}"#)
+        func record(_ date: String) -> OAuthStubResponse {
+            OAuthStubResponse(status: 200, body: #"{"success":true,"result":[{"id":"record","type":"CNAME","name":"alias.example.test","content":"\#(id).cfargotunnel.com","modified_on":"\#(date)"}],"result_info":{"total_count":1}}"#)
+        }
+        let fixture = makeFixture(token: token(), responses: [.accounts, zones, record("before"), record("after")])
+        await fixture.manager.restore()
+        let api = TunnelAPI(client: fixture.manager.makeAPIClient(), account: "account-one")
+        let changes = try await api.linkedDNS(id)
+        let change = try #require(changes.first)
+        #expect(change.id == "alias.example.test")
+        await #expect(throws: TunnelProblem.changed) { try await api.apply(change) }
+        let requests = await fixture.server.requests
+        #expect(requests.allSatisfy { $0.httpMethod == "GET" })
+    }
+
+    @Test func tunnelDeleteRequiresMatchingNameAndAllowsJSONResponse() async throws {
+        let id = UUID().uuidString
+        let row = NamedTunnel(id: id, name: "Demo", status: "inactive")
+        let lookup = OAuthStubResponse(status: 200, body: #"{"success":true,"result":{"id":"\#(id)","name":"Demo","status":"inactive"}}"#)
+        let empty = OAuthStubResponse(status: 200, body: #"{"success":true,"result":[]}"#)
+        let fixture = makeFixture(token: token(), responses: [.accounts, lookup, empty, empty, lookup])
+        await fixture.manager.restore()
+        let api = TunnelAPI(client: fixture.manager.makeAPIClient(), account: "account-one")
+        await #expect(throws: TunnelProblem.invalid) {
+            try await api.delete(row, confirmation: "demo", routes: [], config: nil)
+        }
+        #expect(await fixture.server.requests.count == 1)
+        try await api.delete(row, confirmation: "Demo", routes: [], config: nil)
+        #expect(await fixture.server.requests.last?.httpMethod == "DELETE")
+    }
+
     @Test func tagSaveRequestsOnlyTagAccessAndPreservesSessionOnDenial() async throws {
         let fixture = makeFixture(token: token(), responses: [.accounts, .refreshed])
         await fixture.manager.restore()

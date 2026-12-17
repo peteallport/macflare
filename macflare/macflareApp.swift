@@ -8,6 +8,16 @@
 import SwiftUI
 
 @main
+enum MacflareEntry {
+    @MainActor static func main() async {
+        if CommandLine.arguments.dropFirst() == ["--tunnel-login"] {
+            await ConnectorRunner.shared.runAtLogin()
+        } else {
+            MacflareApp.main()
+        }
+    }
+}
+
 @MainActor
 struct MacflareApp: App {
     #if MACFLARE_SWAPIFY && !DEBUG

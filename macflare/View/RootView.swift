@@ -17,13 +17,30 @@ struct RootView: View {
     @Environment(DebugSettings.self) private var settings
     #endif
 
+    @State private var tunnels = false
+
     var body: some View {
+        workspace.toolbar {
+            ToolbarItem(id: "workspace", placement: .principal) {
+                Picker("Workspace", selection: $tunnels) {
+                    Text("Resources").tag(false)
+                    Text("Tunnels").tag(true)
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .fixedSize()
+                .accessibilityIdentifier("workspacePicker")
+            }
+        }
+    }
+
+    @ViewBuilder private var workspace: some View {
         #if DEBUG
         switch settings.source {
         case .fixture:
-            ResourceFixture()
+            if tunnels { TunnelsView(account: nil, fixture: true) } else { ResourceFixture() }
         case .snapshot:
-            if let snapshot = settings.snapshot {
+            if tunnels { TunnelsView(account: nil, fixture: true) } else if let snapshot = settings.snapshot {
                 ResourceFixture(snapshot: snapshot)
             } else {
                 ContentUnavailableView("Snapshot Unavailable", systemImage: "exclamationmark.triangle",
@@ -39,9 +56,12 @@ struct RootView: View {
 
     @ViewBuilder private var session: some View {
         if authManager.state.isSignedIn {
-            AccountsView()
+            AccountsView(tunnels: $tunnels)
         } else {
-            WelcomeView()
+            Group {
+                if tunnels { TunnelsView(account: nil) }
+                else { WelcomeView() }
+            }
                 .task {
                     #if DEBUG
                     guard !settings.testing else { return }
