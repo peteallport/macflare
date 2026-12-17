@@ -40,8 +40,8 @@ struct TunnelEditor: View {
                                     Toggle("Skip TLS Verification", isOn: flag(value, i, "noTLSVerify"))
                                     TextField("HTTP Host Header", text: string(value, i, "httpHostHeader", advanced: true))
                                     Toggle("HTTP/2 to Origin", isOn: flag(value, i, "http2Origin"))
-                                    TextField("Connect Timeout", text: string(value, i, "connectTimeout", advanced: true))
-                                    TextField("Keep-Alive Timeout", text: string(value, i, "keepAliveTimeout", advanced: true))
+                                    timeout("Connect Timeout", value, i, "connectTimeout")
+                                    timeout("Keep-Alive Timeout", value, i, "keepAliveTimeout")
                                     TextField("Proxy Type", text: string(value, i, "proxyType", advanced: true))
                                 }
                                 if !fallback {
@@ -107,6 +107,24 @@ struct TunnelEditor: View {
     private func string(_ value: TunnelValue, _ i: Int, _ key: String, advanced: Bool = false) -> Binding<String> {
         let item = field(value, i, key, advanced)
         return Binding(get: { item.wrappedValue?.text ?? "" }, set: { item.wrappedValue = $0.isEmpty ? nil : .string($0) })
+    }
+
+    @ViewBuilder private func timeout(_ title: LocalizedStringKey, _ value: TunnelValue, _ i: Int, _ key: String) -> some View {
+        if local {
+            TextField(title, text: string(value, i, key, advanced: true))
+        } else {
+            TextField(title, value: timeoutSeconds(value, i, key), format: .number.grouping(.never))
+        }
+    }
+
+    func timeoutSeconds(_ value: TunnelValue, _ i: Int, _ key: String) -> Binding<Int?> {
+        let item = field(value, i, key, true)
+        return Binding(get: {
+            guard case let .number(seconds) = item.wrappedValue else { return nil }
+            return Int(exactly: NSDecimalNumber(decimal: seconds))
+        }, set: { seconds in
+            item.wrappedValue = seconds.map { .number(Decimal($0)) }
+        })
     }
 
     private func flag(_ value: TunnelValue, _ i: Int, _ key: String) -> Binding<Bool> {

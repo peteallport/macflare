@@ -683,6 +683,22 @@ struct CloudflareAuthManagerTests {
         #expect(last?.query?.contains("page=2") == true)
     }
 
+    @Test func filteredRoutesStopAtShortAndEmptyPagesDespiteAccountTotals() async throws {
+        let id = UUID().uuidString
+        let ip = OAuthStubResponse(status: 200, body: #"{"success":true,"result":[{"id":"ip","tunnel_id":"\#(id)","network":"192.0.2.0/24"}],"result_info":{"page":1,"per_page":50,"total_count":100}}"#)
+        let host = OAuthStubResponse(status: 200, body: #"{"success":true,"result":[{"id":"host","tunnel_id":"\#(id)","hostname":"internal.example.test"}],"result_info":{"page":1,"per_page":1,"total_count":100}}"#)
+        let end = OAuthStubResponse(status: 200, body: #"{"success":true,"result":[],"result_info":{"page":2,"per_page":1,"total_count":100}}"#)
+        let fixture = makeFixture(token: token(), responses: [.accounts, ip, host, end])
+        await fixture.manager.restore()
+        let api = TunnelAPI(client: fixture.manager.makeAPIClient(), account: "account-one")
+        let rows = try await api.routes(id)
+        #expect(rows.map(\.target) == ["192.0.2.0/24", "internal.example.test"])
+        let urls = await fixture.server.requests.dropFirst().compactMap(\.url)
+        #expect(urls.map(\.lastPathComponent) == ["routes", "hostname", "hostname"])
+        #expect(urls.allSatisfy { $0.query?.contains("tunnel_id=" + id) == true })
+        #expect(urls.last?.query?.contains("page=2") == true)
+    }
+
     @Test func tunnelConsentDoesNotDropPreviousAccess() async throws {
         let grant = OAuthStubResponse(status: 200, body: #"{"access_token":"test-replacement","token_type":"Bearer","scope":"argotunnel.read argotunnel.write account-settings.read","expires_in":3600}"#)
         let fixture = makeFixture(token: token(), responses: [.accounts, grant, .accounts, .refreshed])
@@ -716,7 +732,7 @@ struct CloudflareAuthManagerTests {
         let id = UUID().uuidString
         let row = NamedTunnel(id: id, name: "Demo", status: "inactive")
         let lookup = OAuthStubResponse(status: 200, body: #"{"success":true,"result":{"id":"\#(id)","name":"Demo","status":"inactive"}}"#)
-        let empty = OAuthStubResponse(status: 200, body: #"{"success":true,"result":[]}"#)
+        let empty = OAuthStubResponse(status: 200, body: #"{"success":true,"result":[],"result_info":{"page":1,"total_count":8}}"#)
         let fixture = makeFixture(token: token(), responses: [.accounts, lookup, empty, empty, lookup])
         await fixture.manager.restore()
         let api = TunnelAPI(client: fixture.manager.makeAPIClient(), account: "account-one")

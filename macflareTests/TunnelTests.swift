@@ -39,6 +39,7 @@ struct TunnelTests {
         let doc = try TunnelYAML.decode(yaml).validated()
         #expect(doc.routes.count == 2)
         #expect(doc.routes.first?["originRequest"]?["http2Origin"] == .bool(true))
+        #expect(doc.routes.first?["originRequest"]?["connectTimeout"] == .string("15s"))
         #expect(doc.hosts == ["demo.example.test"])
         #expect(try TunnelYAML.decode(TunnelYAML.encode(doc)) == doc)
         #expect(try TunnelYAML.decode(doc.json) == doc)
@@ -47,6 +48,20 @@ struct TunnelTests {
         #expect(throws: TunnelProblem.self) { try TunnelYAML.decode("value: &reference 1") }
         #expect(throws: TunnelProblem.self) {
             try TunnelYAML.decode("ingress:\n- hostname: app.example.test\n  service: http://localhost").validated()
+        }
+    }
+
+    @MainActor @Test func remoteTimeoutsReadWriteAndClearIntegerSeconds() throws {
+        var source = #"{"ingress":[{"service":"http_status:404","originRequest":{"connectTimeout":10,"keepAliveTimeout":90}}]}"#
+        let editor = TunnelEditor(source: Binding(get: { source }, set: { source = $0 }), local: false)
+        for (key, initial) in [("connectTimeout", 10), ("keepAliveTimeout", 90)] {
+            let binding = editor.timeoutSeconds(try TunnelYAML.decode(source), 0, key)
+            #expect(binding.wrappedValue == initial)
+            binding.wrappedValue = 15
+            let saved = try JSONDecoder().decode(TunnelValue.self, from: Data(source.utf8))
+            #expect(saved.routes[0]["originRequest"]?[key] == .number(15))
+            binding.wrappedValue = nil
+            #expect(try TunnelYAML.decode(source).routes[0]["originRequest"]?[key] == nil)
         }
     }
 

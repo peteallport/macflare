@@ -61,6 +61,7 @@ struct DNSChange: Identifiable, Equatable, Sendable {
 private struct TunnelResponse<T: Decodable>: Decodable {
     struct Info: Decodable {
         let page: Int?
+        let per_page: Int?
         let total_pages: Int?
         let total_count: Int?
     }
@@ -96,18 +97,28 @@ struct TunnelAPI {
         return response
     }
 
-    private func list<T: Decodable & Identifiable>(_ path: String, _ query: [String: String], as type: T.Type) async throws -> [T] {
+    private func list<T: Decodable & Identifiable>(_ path: String, _ query: [String: String], as type: T.Type,
+                                                   totalIncludesUnmatched: Bool = false) async throws -> [T] {
         var seen = Set<T.ID>()
         var rows = [T]()
+        let pageSize = 50
         for page in 1 ... 1000 {
             var q = query
             q["page"] = String(page)
-            q["per_page"] = "50"
+            q["per_page"] = String(pageSize)
             let response = try await request(path, query: q, as: [T].self)
             let info = response.result_info
             guard info?.page == nil || info?.page == page,
                   response.result.allSatisfy({ seen.insert($0.id).inserted }) else { throw TunnelProblem.unconfirmed }
             rows += response.result
+            // Both private route endpoints report account-wide totals even when filtered by tunnel.
+            if totalIncludesUnmatched {
+                if response.result.isEmpty { return rows }
+                if let pages = info?.total_pages {
+                    if page >= pages { return rows }
+                } else if response.result.count < (info?.per_page ?? pageSize) { return rows }
+                continue
+            }
             if let total = info?.total_count, total == rows.count { return rows }
             if let pages = info?.total_pages, pages <= page {
                 guard info?.total_count == nil || info?.total_count == rows.count else { throw TunnelProblem.unconfirmed }
@@ -179,8 +190,8 @@ struct TunnelAPI {
 
     func routes(_ id: String) async throws -> [PrivateRoute] {
         let q = ["tunnel_id": id, "is_deleted": "false"]
-        var rows = try await list(root + "/teamnet/routes", q, as: PrivateRoute.self)
-        rows += try await list(root + "/zerotrust/routes/hostname", q, as: PrivateRoute.self)
+        var rows = try await list(root + "/teamnet/routes", q, as: PrivateRoute.self, totalIncludesUnmatched: true)
+        rows += try await list(root + "/zerotrust/routes/hostname", q, as: PrivateRoute.self, totalIncludesUnmatched: true)
         guard rows.allSatisfy({ $0.tunnel_id == id && $0.id != nil }) else { throw TunnelProblem.unconfirmed }
         return rows
     }
