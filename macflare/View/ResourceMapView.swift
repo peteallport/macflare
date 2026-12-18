@@ -12,26 +12,52 @@ struct MapTable<Map: View, Table: View>: View {
     let showingMap: Bool
     @ViewBuilder let map: (CGFloat) -> Map
     @ViewBuilder let table: () -> Table
+    @Environment(\.self) private var environment
 
     var body: some View {
         GeometryReader { proxy in
             let header = proxy.safeAreaInsets.top
             if showingMap {
-                VSplitView {
-                    // Give the split view stable pane sizes. The table's columns can be
-                    // wider than the space left between the sidebar and inspector.
-                    Color.clear.overlay { map(header) }
-                        .ignoresSafeArea(.container, edges: .top)
-                        .frame(minHeight: 160, idealHeight: 340)
-                    Color.clear.overlay { table() }
-                        .frame(minHeight: 120, idealHeight: 200)
-                }
-                .background {
-                    // Changing the title bar can itself invalidate the safe area.
-                    if #available(macOS 26, *) { MapTitlebar() }
-                }
+                MapSplit(map: map(header).environment(\.self, environment),
+                         table: table().environment(\.self, environment))
+                    .ignoresSafeArea(.container, edges: .top)
+                    .background {
+                        if #available(macOS 26, *) { MapTitlebar() }
+                    }
             } else { table() }
         }
+    }
+}
+
+/// A nested SwiftUI split can repeatedly invalidate the window's constraints at narrow widths.
+/// Let AppKit own the divider and pane sizes. The map already accounts for the toolbar inset.
+private struct MapSplit<Map: View, Table: View>: NSViewControllerRepresentable {
+    let map: Map
+    let table: Table
+
+    func makeCoordinator() -> (map: NSHostingController<Map>, table: NSHostingController<Table>) {
+        (NSHostingController(rootView: map), NSHostingController(rootView: table))
+    }
+
+    func makeNSViewController(context: Context) -> NSSplitViewController {
+        let controller = NSSplitViewController()
+        controller.splitView.isVertical = false
+        controller.splitView.dividerStyle = .thin
+        func addPane<Content: View>(_ host: NSHostingController<Content>, minimum: CGFloat) {
+            host.sizingOptions = []
+            host.safeAreaRegions = []
+            let item = NSSplitViewItem(viewController: host)
+            item.minimumThickness = minimum
+            controller.addSplitViewItem(item)
+        }
+        addPane(context.coordinator.map, minimum: 160)
+        addPane(context.coordinator.table, minimum: 120)
+        return controller
+    }
+
+    func updateNSViewController(_ controller: NSSplitViewController, context: Context) {
+        context.coordinator.map.rootView = map
+        context.coordinator.table.rootView = table
     }
 }
 

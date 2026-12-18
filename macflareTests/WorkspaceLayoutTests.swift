@@ -62,9 +62,18 @@ struct WorkspaceLayoutTests {
             let table = try #require(views.compactMap { $0 as? NSTableView }.first { $0.numberOfColumns >= 4 })
             #expect(table.numberOfRows > 0)
             #expect(!table.visibleRect.isEmpty)
-            let split = views.compactMap { $0 as? NSSplitView }.contains { !$0.isVertical && $0.arrangedSubviews.count == 2 }
-            #expect(split == (section == .resources))
-            if section == .tunnels { #expect(table.selectedRow == -1) }
+            let split = views.compactMap { $0 as? NSSplitView }.first { !$0.isVertical && $0.arrangedSubviews.count == 2 }
+            if section == .resources {
+                let panes = try #require(split)
+                #expect(table.isDescendant(of: panes.arrangedSubviews[1]))
+                panes.setPosition(220, ofDividerAt: 0)
+                window.layoutIfNeeded()
+                #expect(abs(panes.arrangedSubviews[0].frame.height - 220) <= 1)
+                #expect(panes.arrangedSubviews[1].frame.height >= 120)
+            } else {
+                #expect(split == nil)
+                #expect(table.selectedRow == -1)
+            }
             if #available(macOS 26, *) {
                 #expect(window.titlebarAppearsTransparent == (section == .resources))
             }
