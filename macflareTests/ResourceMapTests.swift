@@ -86,4 +86,56 @@ struct ResourceMapTests {
         #expect(focused.outputs.map(\.pair) == [0, 1, 2])
         #expect(focused.status == "Healthy")
     }
+
+    @Test func adaptiveMapZoomAndContinuousRows() {
+        let size = CGSize(width: 900, height: 600)
+        let small = DiagramLayout(size: size, rows: 4, camera: nil)
+        #expect(small.zoom == 1.25)
+        let crowded = DiagramLayout(size: size, rows: 6, camera: nil)
+        #expect(crowded.zoom < small.zoom)
+        #expect(crowded.zoom == crowded.fit)
+        let large = DiagramLayout(size: size, rows: 1000, camera: nil)
+        #expect(large.zoom == 0.875)
+        #expect(large.visible(count: 1000, rows: 1000).count < 12)
+        var moved = large.camera
+        let last = large.position(999, rows: 1000, input: false)
+        moved.move(by: CGSize(width: 0, height: large.origin.y - last.y))
+        let bottom = DiagramLayout(size: size, rows: 1000, camera: moved)
+        #expect(bottom.visible(count: 1000, rows: 1000).contains(999))
+        #expect(bottom.visible(count: 0, rows: 0).isEmpty)
+        let overview = DiagramLayout(size: size, rows: 1000, camera: DiagramCamera(zoom: large.fit))
+        #expect(overview.overview)
+        #expect(overview.visible(count: 1000, rows: 1000) == 0 ..< 1000)
+        #expect((14 ... 28).contains(overview.gridSpacing))
+        #expect((14 ... 28).contains(small.gridSpacing))
+    }
+
+    @Test func zoomKeepsThePointerOverTheSamePointAfterPanning() {
+        var camera = DiagramCamera(zoom: 1)
+        camera.move(by: CGSize(width: 30, height: -12))
+        let anchor = CGPoint(x: -90, y: 100)
+        camera.scale(to: 2, around: anchor, minimum: 0.5)
+        #expect(camera.pan == CGSize(width: 150, height: -124))
+        camera.scale(to: 10, around: anchor, minimum: 0.5)
+        #expect(camera.zoom == 3)
+        camera.scale(to: 0, around: anchor, minimum: 0.5)
+        #expect(camera.zoom == 0.5)
+        #expect(camera.pan == CGSize(width: -30, height: 44))
+    }
+
+    @Test func tunnelBranchesAlignAndHighlightOnlyTheirMatchingOrigin() async {
+        let row = TunnelRow(id: "sample", named: NamedTunnel(id: "sample", name: "Development"))
+        let map = await ResourceMap.tunnel(row, api: nil, fixture: true)
+        let layout = DiagramLayout(size: CGSize(width: 800, height: 530), rows: map.inputs.count, camera: nil)
+        let left = DiagramColumn(map, input: true, layout: layout)
+        let right = DiagramColumn(map, input: false, layout: layout)
+        #expect(left.visible.count == 4)
+        #expect(right.visible.count == 3)
+        for i in right.visible {
+            #expect(layout.position(i, rows: left.rows, input: true).y == layout.position(i, rows: right.rows, input: false).y)
+            #expect(right.items[i].linked(to: left.items[i]))
+            #expect(!right.items[i].linked(to: left.items.last))
+            #expect(!right.items[i].linked(to: nil))
+        }
+    }
 }

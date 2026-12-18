@@ -50,6 +50,8 @@ Use the [packaged build](CONTRIBUTING.md#packaging-the-tunnel-connector) to run 
 
 Choose **Resource Map** to explore the selected account. Search by name, ID, or type. Select a node and choose **Focus** to follow a matched resource. The map shows configured relationships. Lines do not indicate traffic or health.
 
+Drag the dotted canvas or scroll to pan. Pinch or hold Command while scrolling to zoom around the pointer. The map opens at up to 125% and reveals more detail as you zoom in. Use **Fit to View** to see all connections, or click the percentage to return to 100%. Hover to trace a path and click to keep it highlighted.
+
 ![Sample Worker with a custom domain, a route, and four bindings](Docs/ResourceMap.png)
 
 Opening a Worker or Pages project reads its bindings. **Find Connections** checks Workers and production Pages configurations across the account so you can trace a database, namespace, bucket, or queue back to its callers. You can stop the scan. Missing permissions and incomplete listings can leave connections unknown. **Refresh** reloads the inventory.
