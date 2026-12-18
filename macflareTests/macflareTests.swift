@@ -15,7 +15,7 @@ func communityIdentity() {
     let info = Bundle.main.infoDictionary
     #expect(info?["CFBundleDisplayName"] as? String == "Macflare")
     #expect(info?["CFBundleName"] as? String == "Macflare")
-    #expect(info?["CFBundleIconName"] as? String == "Community")
+    #expect(info?["CFBundleIconName"] as? String == "Default")
     #expect(DiagnosticsReport().summary.contains { $0.value == CommunityScene.editionName })
     #expect(!DiagnosticsReport(bundle: Bundle(for: NSObject.self)).summary.contains { $0.value == CommunityScene.editionName })
 }

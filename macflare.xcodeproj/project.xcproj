@@ -64,7 +64,7 @@
         },
       ],
       "build-settings": {
-        "ASSETCATALOG_COMPILER_APPICON_NAME": "Community",
+        "ASSETCATALOG_COMPILER_APPICON_NAME": "Default",
         "ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME": "AccentColor",
         "CODE_SIGN_ENTITLEMENTS": "$(MACFLARE_CODE_SIGN_ENTITLEMENTS)",
         "CODE_SIGN_IDENTITY": "",
