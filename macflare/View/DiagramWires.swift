@@ -75,6 +75,7 @@ struct DiagramStroke {
     }
 
     static func weight(at scale: CGFloat) -> CGFloat { max(0.8, 2.2 * scale) }
+    static func portRadius(at scale: CGFloat) -> CGFloat { 5.5 * scale }
 }
 
 struct DiagramGrid: View {
@@ -107,14 +108,24 @@ struct DiagramWires: View {
     let active: MapEndpoint?
     let ports: [DiagramPort]
     let portBounds: Path
+    let stack: DiagramStack?
 
-    init(layout: DiagramLayout, columns: [DiagramColumn], active: MapEndpoint?, displayScale: CGFloat = 2) {
+    init(layout: DiagramLayout, columns: [DiagramColumn], active: MapEndpoint?, displayScale: CGFloat = 2,
+         stack: DiagramStack? = nil) {
+        self.stack = stack
         self.layout = layout
         self.columns = columns
         self.active = active
-        ports = layout.overview ? [] : DiagramPort.sources(columns, layout: layout, active: active, displayScale: displayScale)
+        let sources = layout.overview ? [] : DiagramPort.sources(columns, layout: layout, active: active, displayScale: displayScale)
+        ports = sources.compactMap { source in
+            guard let cover = stack?.covers[source.owner], cover.boundingRect.intersects(source.bounds) else { return source }
+            guard !cover.contains(source.point) else { return nil }
+            var port = source
+            port.cover = cover
+            return port.opening().isEmpty ? nil : port
+        }
         var bounds = Path()
-        for port in ports { bounds.addEllipse(in: port.bounds) }
+        for port in ports { bounds.addPath(port.opening()) }
         portBounds = bounds
     }
 
@@ -141,6 +152,7 @@ struct DiagramWires: View {
                 // Clip only the lines. Clipping a circle to its own edge flattens its rim.
                 lines.clip(to: layout.cardMask(columns: columns), options: .inverse)
             }
+            let style = StrokeStyle(lineWidth: stroke.weight, lineCap: .butt, lineJoin: .round)
             var path = Path()
             for column in columns {
                 for index in column.wireIndices where !highlight || column.items[index].linked(to: active) {
@@ -148,13 +160,26 @@ struct DiagramWires: View {
                         let point = layout.position(index, rows: column.rows, input: column.input)
                         drawThumbnail(at: point, color: highlight ? .accentColor : .secondary, in: &lines)
                     }
-                    column.route(index, in: layout).append(to: &path)
+                    let route = column.route(index, in: layout)
+                    let owner: DiagramNode = column.input ? .branch(input: true, index: index) : .center
+                    // A stem starting over a lower card must reach the edge of that card.
+                    if let lower = stack?.behind[owner], lower.values.contains(where: { $0.contains(route.source) }) {
+                        let underneath = Set(lower.compactMap { $0.value.contains(route.source) ? $0.key : nil })
+                        var foreground = context
+                        foreground.clip(to: layout.cardMask(columns: columns, excluding: underneath), options: .inverse)
+                        var connection = Path()
+                        route.append(to: &connection)
+                        foreground.stroke(connection, with: .color(stroke.color), style: style)
+                    } else {
+                        route.append(to: &path)
+                    }
                 }
             }
-            lines.stroke(path, with: .color(stroke.color),
-                         style: StrokeStyle(lineWidth: stroke.weight, lineCap: .butt, lineJoin: .round))
+            lines.stroke(path, with: .color(stroke.color), style: style)
             for port in ports where !highlight || port.highlighted {
-                context.fill(port.ring(weight: stroke.weight), with: .color(stroke.color), style: FillStyle(eoFill: true))
+                var ring = context
+                if let cover = port.cover { ring.clip(to: cover, options: .inverse) }
+                ring.fill(port.ring(weight: stroke.weight), with: .color(stroke.color), style: FillStyle(eoFill: true))
             }
         }
         .allowsHitTesting(false)
@@ -179,6 +204,19 @@ struct DiagramPort: Identifiable {
     let point: CGPoint
     let diameter: CGFloat
     var highlighted: Bool
+    var cover: Path?
+
+    var owner: DiagramNode {
+        switch id {
+        case let .input(index): .branch(input: true, index: index)
+        case .center: .center
+        }
+    }
+
+    func opening(inset: CGFloat = 0) -> Path {
+        let disk = Path(ellipseIn: bounds.insetBy(dx: inset, dy: inset))
+        return cover.map { disk.subtracting($0) } ?? disk
+    }
 
     var bounds: CGRect {
         CGRect(x: point.x - diameter / 2, y: point.y - diameter / 2, width: diameter, height: diameter)
@@ -259,7 +297,7 @@ struct DiagramRoute {
     }
 
     var source: CGPoint { point(start.x, start.y) }
-    var portRadius: CGFloat { 5.5 * scale }
+    var portRadius: CGFloat { DiagramStroke.portRadius(at: scale) }
     var hasRoom: Bool { end.x > start.x + portRadius }
 
     func append(to line: inout Path) {

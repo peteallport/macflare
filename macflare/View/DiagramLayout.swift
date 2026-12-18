@@ -31,6 +31,55 @@ enum DiagramNode: Hashable {
     case branch(input: Bool, index: Int)
 }
 
+/// The same front-to-back order controls hit testing, glass, outlines, and ports.
+struct DiagramStack {
+    struct Card: Identifiable {
+        let id: DiagramNode
+        let item: MapEndpoint
+        let frame: CGRect
+        let priority: Int
+    }
+
+    let cards: [Card]
+    var covers = [DiagramNode: Path]()
+    var behind = [DiagramNode: [DiagramNode: CGRect]]()
+
+    init(layout: DiagramLayout, center: MapEndpoint, columns: [DiagramColumn], dragging: DiagramNode?,
+         hovered: MapEndpoint?, selected: MapEndpoint?, lastMoved: DiagramNode?) {
+        guard !layout.overview else { cards = []; return }
+        func card(_ id: DiagramNode, _ item: MapEndpoint, at point: CGPoint) -> Card {
+            let priority = id == dragging ? 3 : item == hovered ? 2 : item == selected ? 1 : 0
+            return Card(id: id, item: item, frame: layout.cardRect(at: point, center: id == .center), priority: priority)
+        }
+        var visible = [card(.center, center, at: layout.center)]
+        for column in columns {
+            for index in column.indices {
+                let point = layout.position(index, rows: column.rows, input: column.input)
+                visible.append(card(.branch(input: column.input, index: index), column.items[index], at: point))
+            }
+        }
+        // Sort only the visible cards. The original indices still define the route order.
+        cards = visible.sorted { lhs, rhs in
+            if lhs.priority != rhs.priority { return lhs.priority > rhs.priority }
+            let left = lhs.item.lastChanged ?? .distantPast
+            let right = rhs.item.lastChanged ?? .distantPast
+            if left != right { return left > right }
+            return lhs.id == lastMoved && rhs.id != lastMoved
+        }
+        guard !layout.offsets.isEmpty else { return }
+        let half = DiagramStroke.weight(at: layout.zoom) / 2
+        let radius = DiagramStroke.portRadius(at: layout.zoom)
+        for (index, lower) in cards.enumerated() {
+            let bounds = lower.frame.insetBy(dx: -radius, dy: -radius)
+            for upper in cards.prefix(index) where upper.frame.intersects(bounds) {
+                let shape = layout.cardShape.inset(by: -half).path(in: upper.frame)
+                covers[lower.id, default: Path()].addPath(shape)
+                behind[upper.id, default: [:]][lower.id] = lower.frame
+            }
+        }
+    }
+}
+
 struct DiagramLayout {
     static let pitch: CGFloat = 86
     let viewport: CGSize
@@ -68,44 +117,49 @@ struct DiagramLayout {
         CGSize(width: card * zoom, height: (center ? 76 : 62) * zoom)
     }
 
-    private func cardRect(at point: CGPoint, center: Bool) -> CGRect {
+    fileprivate func cardRect(at point: CGPoint, center: Bool) -> CGRect {
         let size = cardSize(center: center)
         return CGRect(x: point.x - size.width / 2, y: point.y - size.height / 2, width: size.width, height: size.height)
     }
 
-    func cardMask(columns: [DiagramColumn]) -> Path {
-        var cards = cardShape.path(in: cardRect(at: center, center: true))
+    func cardMask(columns: [DiagramColumn], excluding: Set<DiagramNode> = []) -> Path {
+        var cards = Path()
+        let edge = cardShape.inset(by: -DiagramStroke.weight(at: zoom) / 2)
+        if !excluding.contains(.center) { cards.addPath(edge.path(in: cardRect(at: center, center: true))) }
         for column in columns {
-            for index in column.indices {
+            for index in column.indices where !excluding.contains(.branch(input: column.input, index: index)) {
                 let point = position(index, rows: column.rows, input: column.input)
-                cards.addPath(cardShape.path(in: cardRect(at: point, center: false)))
+                cards.addPath(edge.path(in: cardRect(at: point, center: false)))
             }
         }
         return cards
     }
 
-    enum Border { case neutral, accent, reflection }
+    enum Border { case neutral, accent, reflection, backdrop }
 
-    func outline(columns: [DiagramColumn], ports: [DiagramPort], active: MapEndpoint?, border: Border = .accent) -> Path {
+    func outline(columns: [DiagramColumn], ports: [DiagramPort], active: MapEndpoint?, border: Border = .accent,
+                 covers: [DiagramNode: Path] = [:]) -> Path {
         guard border == .neutral || active != nil else { return Path() }
         let reflection = border == .reflection
         var path = Path()
         let weight = DiagramStroke.weight(at: zoom)
-        func addCard(at point: CGPoint, center: Bool) {
+        func addCard(at point: CGPoint, id: DiagramNode) {
+            let center = id == .center
             let rect = cardRect(at: point, center: center)
             let strip = min(center ? 1.5 : 2, weight / 2)
             let edge = cardShape.inset(by: reflection ? strip / 2 : 0).path(in: rect)
-            path.addPath(edge.strokedPath(StrokeStyle(lineWidth: reflection ? strip : weight)))
+            let stroke = border == .backdrop ? edge : edge.strokedPath(StrokeStyle(lineWidth: reflection ? strip : weight))
+            path.addPath(covers[id].map { stroke.subtracting($0) } ?? stroke)
         }
-        addCard(at: center, center: true)
+        addCard(at: center, id: .center)
         for column in columns {
             for index in column.indices where border == .neutral || column.items[index].linked(to: active) {
-                addCard(at: position(index, rows: column.rows, input: column.input), center: false)
+                addCard(at: position(index, rows: column.rows, input: column.input), id: .branch(input: column.input, index: index))
             }
         }
         var cutouts = Path()
         for port in ports {
-            cutouts.addEllipse(in: border != .neutral && port.highlighted ? port.ringBounds(weight: weight) : port.bounds)
+            cutouts.addPath(port.opening(inset: border != .neutral && port.highlighted ? weight / 2 : 0))
         }
         return path.subtracting(cutouts)
     }

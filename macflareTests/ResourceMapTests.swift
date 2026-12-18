@@ -11,6 +11,64 @@ import Testing
 
 @MainActor
 struct ResourceMapTests {
+    @Test func mapUsesLatestAvailableResourceDates() async throws {
+        let inventory = ResourceInventory { path, _ in
+            if path == "accounts/test/workers/workers" {
+                return Data(#"{"success":true,"result":[{"id":"w","name":"edge","created_on":"1970-01-01T00:00:10Z","updated_on":"1970-01-01T00:00:20Z"}]}"#.utf8)
+            }
+            if path == "accounts/test/workers/domains" {
+                return Data(#"""
+                {"success":true,"result":[
+                  {"id":"d","hostname":"api.example.test","service":"edge","created_at":"1970-01-01T00:00:12Z","modified_on":"1970-01-01T00:01:40.250Z"},
+                  {"id":"e","hostname":"docs.example.test","service":"edge","created_at":"1970-01-01T00:00:30Z","modified_on":"unknown"}
+                ]}
+                """#.utf8)
+            }
+            return Data(#"{"success":true,"result":[],"result_info":{"count":0}}"#.utf8)
+        }
+        let rows = try await inventory.load(account: "test").resources
+        let worker = try #require(rows.first)
+        let request = ProductRequest(source: ProductSource("worker_domain", "workers/domains"), root: "accounts/test")
+        let domains = try await request.list(using: inventory, tagged: [])
+        let map = ResourceMap(worker, rows: rows + domains)
+        #expect(map.center.lastChanged == Date(timeIntervalSince1970: 20))
+        #expect(map.inputs.compactMap(\.lastChanged) == [Date(timeIntervalSince1970: 100.25), Date(timeIntervalSince1970: 30)])
+    }
+
+    @Test func overlappingCardsKeepTheirLabelsOutlinesAndPortsTogether() {
+        let worker = Resource(id: .init(type: "worker", raw: "edge"), name: "edge", zone: nil, tags: nil)
+        var map = ResourceMap(worker, rows: [])
+        let older = DiagramNode.branch(input: true, index: 0)
+        let newer = DiagramNode.branch(input: true, index: 1)
+        map.inputs = [MapEndpoint("api.example.test", "Domain", "globe", lastChanged: Date(timeIntervalSince1970: 10)),
+                      MapEndpoint("example.test/*", "Route", "arrow.triangle.branch", lastChanged: Date(timeIntervalSince1970: 20))]
+        var layout = DiagramLayout(size: CGSize(width: 1080, height: 660), rows: 2, camera: DiagramCamera(zoom: 1.25))
+        layout.move(newer, by: CGSize(width: -40, height: -DiagramLayout.pitch * layout.zoom))
+        let columns = [true, false].map { DiagramColumn(map, input: $0, layout: layout) }
+        func stack(dragging: DiagramNode? = nil, hovered: MapEndpoint? = nil, selected: MapEndpoint? = nil) -> DiagramStack {
+            DiagramStack(layout: layout, center: map.center, columns: columns, dragging: dragging,
+                         hovered: hovered, selected: selected, lastMoved: older)
+        }
+        #expect(stack().cards.first?.id == newer)
+        #expect(stack(hovered: map.inputs[0], selected: map.inputs[1]).cards.first?.id == older)
+        #expect(stack(dragging: older, hovered: map.inputs[1]).cards.first?.id == older)
+        let selected = stack(selected: map.inputs[0])
+        #expect(selected.cards.first?.id == older)
+        let wires = DiagramWires(layout: layout, columns: columns, active: map.inputs[0], stack: selected)
+        #expect(!wires.ports.contains { $0.id == .input(1) })
+        let source = columns[0].route(1, in: layout).source
+        let point = CGPoint(x: source.x, y: source.y + 12)
+        #expect(selected.covers[newer]?.contains(point) == true)
+        let border = layout.outline(columns: columns, ports: wires.ports, active: nil, border: .neutral, covers: selected.covers)
+        #expect(!border.contains(point))
+
+        map.inputs[0].lastChanged = nil
+        map.inputs[1].lastChanged = nil
+        let undated = DiagramStack(layout: layout, center: map.center, columns: [DiagramColumn(map, input: true, layout: layout)],
+                                   dragging: nil, hovered: nil, selected: nil, lastMoved: newer)
+        #expect(undated.cards.map(\.id) == [newer, .center, older])
+    }
+
     @Test func workerMapUsesConfiguredTargetsOnly() async throws {
         let row = Resource(id: .init(type: "worker", raw: "one"), name: "gateway", zone: nil, tags: nil)
         let db = Resource(id: .init(type: "d1_database", raw: "db"), name: "orders", zone: nil, tags: nil)

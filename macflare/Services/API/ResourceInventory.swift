@@ -27,10 +27,38 @@ private struct Page<Item: Decodable>: Decodable {
     let resultInfo: Metadata?
 }
 
+/// Inventory endpoints use different names for ISO timestamps. Missing or malformed
+/// metadata must not prevent a resource from appearing in the inventory.
+enum ResourceDates {
+    private enum Key: String, CodingKey, CaseIterable {
+        case modifiedOn, modifiedAt, modified, updatedOn, updatedAt, updated, createdOn, createdAt, created, creationDate
+    }
+
+    static func latest(in decoder: Decoder) -> Date? {
+        guard let fields = try? decoder.container(keyedBy: Key.self) else { return nil }
+        return Key.allCases.compactMap { key -> Date? in
+            guard fields.contains(key), let text = try? fields.decode(String.self, forKey: key) else { return nil }
+            return (try? Date(text, strategy: .iso8601)) ??
+                (try? Date(text, strategy: Date.ISO8601FormatStyle(includingFractionalSeconds: true)))
+        }.max()
+    }
+}
+
 private struct ListedItem: Decodable {
     let id: String?
     let uuid: String?
     let name: String
+    let lastChanged: Date?
+
+    private enum Field: CodingKey { case id, uuid, name }
+
+    init(from decoder: Decoder) throws {
+        let fields = try decoder.container(keyedBy: Field.self)
+        id = try fields.decodeIfPresent(String.self, forKey: .id)
+        uuid = try fields.decodeIfPresent(String.self, forKey: .uuid)
+        name = try fields.decode(String.self, forKey: .name)
+        lastChanged = ResourceDates.latest(in: decoder)
+    }
 }
 
 private struct TaggedItem: Decodable {
@@ -101,7 +129,7 @@ struct ResourceInventory: Sendable {
                     }
                     let id = Resource.ID(type: type, raw: raw)
                     return Resource(id: id, name: item.name, zone: type == "zone" ? raw : zone,
-                                    tags: tagsAvailable ? rows[id]?.tags ?? [:] : nil)
+                                    tags: tagsAvailable ? rows[id]?.tags ?? [:] : nil, lastChanged: item.lastChanged)
                 }
                 for row in listing { rows[row.id] = row }
                 return listing

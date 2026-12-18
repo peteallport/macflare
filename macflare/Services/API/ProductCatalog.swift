@@ -148,6 +148,7 @@ private struct ProductItem: Decodable, Sendable {
     let id: String?
     let label: String?
     let created: String?
+    let lastChanged: Date?
     let zone: String?
     let source: String?
     let internalID: String?
@@ -171,6 +172,7 @@ private struct ProductItem: Decodable, Sendable {
         let mediaName = try? meta?.decode(String.self, forKey: .name)
         label = primary ?? childName ?? mediaName ?? host ?? string(.description)
         created = string(.created)
+        lastChanged = ResourceDates.latest(in: decoder)
         zone = string(.zoneId)
         source = string(.applicationSource)
         internalID = string(.internalId)
@@ -283,7 +285,7 @@ struct ProductRequest: Sendable {
                 let name = item.label ?? item.id ?? raw
                 let script = type == "worker_route" || type == "worker_domain" ? item.workerScript : nil
                 rows.append(Resource(id: id, name: prefix.map { "\($0) · \(name)" } ?? name, zone: zone ?? item.zone,
-                                     tags: nil, workerScript: script))
+                                     tags: nil, workerScript: script, lastChanged: item.lastChanged))
             }
             received += page.items.count
             total = page.total ?? total

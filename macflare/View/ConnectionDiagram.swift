@@ -15,6 +15,7 @@ struct ConnectionDiagram: View {
     @Environment(\.displayScale) private var displayScale
     @State private var selected: MapEndpoint?
     @State private var hovered: MapEndpoint?
+    @State private var lastMoved: DiagramNode?
     @State private var camera: DiagramCamera?
     @State private var offsets: [DiagramNode: CGSize] = [:]
     @GestureState private var drag: Drag?
@@ -73,6 +74,7 @@ struct ConnectionDiagram: View {
 
     private func resetLayout() {
         offsets.removeAll()
+        lastMoved = nil
         camera = nil
     }
 
@@ -147,7 +149,10 @@ struct ConnectionDiagram: View {
     }
 
     private func drawing(_ layout: DiagramLayout, columns: [DiagramColumn], base: DiagramLayout) -> some View {
-        let wires = DiagramWires(layout: layout, columns: columns, active: active == map.center ? nil : active, displayScale: displayScale)
+        let stack = DiagramStack(layout: layout, center: map.center, columns: columns, dragging: drag?.node,
+                                 hovered: hovered, selected: selected, lastMoved: lastMoved)
+        let wires = DiagramWires(layout: layout, columns: columns, active: active == map.center ? nil : active,
+                                 displayScale: displayScale, stack: stack)
         let ports = wires.ports
         return ZStack {
             DiagramGrid(layout: layout, portBounds: wires.portBounds)
@@ -156,29 +161,32 @@ struct ConnectionDiagram: View {
                 .contextMenu { Button("Reset Layout", action: resetLayout) }
             if !layout.overview {
                 ZStack {
-                    card(map.center, id: .center, layout: layout, base: base)
-                        .position(layout.center)
-                    ForEach(columns, id: \.input) { column in
-                        ForEach(column.indices, id: \.self) { index in
-                            card(column.items[index], id: .branch(input: column.input, index: index), layout: layout, base: base)
-                                .position(layout.position(index, rows: column.rows, input: column.input))
-                        }
+                    ForEach(stack.cards.reversed()) { entry in
+                        card(entry, layout: layout, base: base, cover: stack.covers[entry.id])
+                            .position(x: entry.frame.midX, y: entry.frame.midY)
                     }
-                    accent(layout, columns: columns, ports: ports, border: .reflection)
+                    accent(layout, columns: columns, ports: ports, border: .reflection, stack: stack)
                 }
                 .diagramGroup()
+                .background {
+                    // Let the native glass refract the selection color across the card.
+                    if !opaque {
+                        accent(layout, columns: columns, ports: ports, border: .backdrop, stack: stack)
+                            .opacity(0.07)
+                    }
+                }
                 // The native card edge must not show through the transparent lens.
                 .mask {
                     Path(CGRect(origin: .zero, size: layout.viewport)).subtracting(wires.portBounds).fill(.white)
                 }
+                layout.outline(columns: columns, ports: ports, active: nil, border: .neutral, covers: stack.covers)
+                    .fill(DiagramStroke.cardBorder).allowsHitTesting(false)
+                accent(layout, columns: columns, ports: ports, border: .accent, stack: stack)
             }
             wires
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
             if !layout.overview {
-                layout.outline(columns: columns, ports: ports, active: nil, border: .neutral)
-                    .fill(DiagramStroke.cardBorder).allowsHitTesting(false)
-                accent(layout, columns: columns, ports: ports, border: .accent)
                 // Keep native glass above the stroke, with its own unclipped circular edge.
                 ZStack {
                     ForEach(ports) { port in
@@ -186,6 +194,8 @@ struct ConnectionDiagram: View {
                         if diameter > 0 {
                             Color.clear.frame(width: diameter, height: diameter)
                                 .portSurface(opaque: opaque)
+                                .uncovered(in: CGRect(x: port.point.x - diameter / 2, y: port.point.y - diameter / 2,
+                                                      width: diameter, height: diameter), by: port.cover)
                                 .position(port.point)
                         }
                     }
@@ -202,10 +212,11 @@ struct ConnectionDiagram: View {
         }
     }
 
-    private func accent(_ layout: DiagramLayout, columns: [DiagramColumn], ports: [DiagramPort], border: DiagramLayout.Border) -> some View {
+    private func accent(_ layout: DiagramLayout, columns: [DiagramColumn], ports: [DiagramPort],
+                        border: DiagramLayout.Border, stack: DiagramStack) -> some View {
         ZStack {
             if let active {
-                layout.outline(columns: columns, ports: ports, active: active, border: border)
+                layout.outline(columns: columns, ports: ports, active: active, border: border, covers: stack.covers)
                     .fill(DiagramStroke.selection).id(active).transition(.opacity)
             }
         }
@@ -220,13 +231,16 @@ struct ConnectionDiagram: View {
             .onEnded { value in
                 var result = base
                 result.move(node, by: value.translation)
+                if let node { lastMoved = node }
                 offsets = result.offsets
                 camera = result.camera
             }
             .exclusively(before: TapGesture().onEnded(click))
     }
 
-    private func card(_ item: MapEndpoint, id: DiagramNode, layout: DiagramLayout, base: DiagramLayout) -> some View {
+    private func card(_ entry: DiagramStack.Card, layout: DiagramLayout, base: DiagramLayout, cover: Path?) -> some View {
+        let item = entry.item
+        let id = entry.id
         let center = id == .center
         let highlighted = center ? active != nil : item.linked(to: active)
         let zoom = layout.zoom
@@ -255,6 +269,7 @@ struct ConnectionDiagram: View {
         }
         .padding(.horizontal, 11 * zoom).frame(width: size.width, height: size.height)
         .modifier(DiagramCardMotion(size: size, shape: shape, enabled: !opaque && drag == nil && pinch == nil))
+        .uncovered(in: entry.frame, by: cover)
         .diagramSurface(shape, opaque: opaque)
         .contentShape(shape)
         .gesture(interaction(id, base: base, click: choose))
@@ -272,7 +287,6 @@ struct ConnectionDiagram: View {
         .accessibilityLabel(item.title + ", " + detail)
         .accessibilityAddTraits(selected == item ? [.isButton, .isSelected] : .isButton)
         .accessibilityAction { choose() }
-        .zIndex(drag?.node == id ? 1 : 0)
     }
 }
 
@@ -309,6 +323,17 @@ private struct DiagramCardMotion: ViewModifier {
 }
 
 private extension View {
+    func uncovered(in frame: CGRect, by cover: Path?) -> some View {
+        // Preserve the gesture and hover state as another card crosses this one.
+        mask {
+            if let cover {
+                Path(frame).subtracting(cover).offsetBy(dx: -frame.minX, dy: -frame.minY).fill(.white)
+            } else {
+                Rectangle().inset(by: -32)
+            }
+        }
+    }
+
     @ViewBuilder func diagramPointer(dragging: Bool) -> some View {
         if #available(macOS 15, *) {
             pointerStyle(dragging ? .grabActive : .grabIdle)

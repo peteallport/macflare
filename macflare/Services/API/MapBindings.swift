@@ -62,7 +62,8 @@ extension ResourceMap {
             let matches = rows.filter { $0.id.type == type && (byName ? $0.name : $0.id.raw) == value }
             let target = matches.count == 1 ? matches.first : nil
             let reference = target ?? Resource(id: .init(type: type, raw: value), name: value, zone: nil, tags: nil)
-            return MapEndpoint(reference.name, Resource.title(type) + " · " + name, reference.symbol, resource: target?.id)
+            return MapEndpoint(reference.name, Resource.title(type) + " · " + name, reference.symbol, resource: target?.id,
+                               lastChanged: target?.lastChanged)
         }
         if row.id.type == "worker" {
             let data = try await inventory.read(root + "/workers/scripts/\(row.name)/settings", [])

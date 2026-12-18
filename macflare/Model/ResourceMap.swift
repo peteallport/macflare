@@ -14,17 +14,19 @@ struct MapEndpoint: Hashable, Sendable {
     let symbol: String
     var resource: Resource.ID?
     var pair: Int?
+    var lastChanged: Date?
 
-    init(_ title: String, _ detail: String, _ symbol: String, resource: Resource.ID? = nil, pair: Int? = nil) {
+    init(_ title: String, _ detail: String, _ symbol: String, resource: Resource.ID? = nil, pair: Int? = nil, lastChanged: Date? = nil) {
         self.title = title
         self.detail = detail
         self.symbol = symbol
         self.resource = resource
         self.pair = pair
+        self.lastChanged = lastChanged
     }
 
     init(_ row: Resource, detail: String? = nil) {
-        self.init(row.name, detail ?? Resource.title(row.id.type), row.symbol, resource: row.id)
+        self.init(row.name, detail ?? Resource.title(row.id.type), row.symbol, resource: row.id, lastChanged: row.lastChanged)
     }
 }
 
@@ -62,7 +64,8 @@ struct ResourceMap: Equatable, Sendable {
         }
         if let script = focus.workerScript {
             let matches = rows.filter { $0.id.type == "worker" && $0.name == script }
-            outputs.append(MapEndpoint(script, "Worker", "bolt", resource: matches.count == 1 ? matches.first?.id : nil))
+            let target = matches.count == 1 ? matches.first : nil
+            outputs.append(MapEndpoint(script, "Worker", "bolt", resource: target?.id, lastChanged: target?.lastChanged))
         }
         if focus.id.type == "worker", rows.lazy.filter({ $0.id.type == "worker" && $0.name == focus.name }).prefix(2).count == 1 {
             inputs += rows.filter { $0.workerScript == focus.name }.map { MapEndpoint($0) }

@@ -21,6 +21,7 @@ struct Resource: Identifiable, Sendable, Equatable, Codable {
     var tags: [String: String]?
     var tagOnly = false
     var workerScript: String?
+    var lastChanged: Date?
 
     static func ordered(_ lhs: Resource, _ rhs: Resource) -> Bool {
         let comparison = lhs.name.localizedStandardCompare(rhs.name)
