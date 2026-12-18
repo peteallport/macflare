@@ -263,6 +263,25 @@ struct ResourceMapTests {
         #expect(try alpha(port.point.x) == 0)
     }
 
+    @Test(arguments: [0.25, 1.25, 3] as [CGFloat])
+    func glassSamplesTheCanvasInsideTheRim(scale: CGFloat) throws {
+        let worker = Resource(id: .init(type: "worker", raw: "edge"), name: "edge", zone: nil, tags: nil)
+        var map = ResourceMap(worker, rows: [])
+        map.inputs = [MapEndpoint("api.example.test", "Domain", "globe")]
+        let layout = DiagramLayout(size: CGSize(width: 1080, height: 660), rows: 1, camera: DiagramCamera(zoom: scale))
+        let columns = [DiagramColumn(map, input: true, layout: layout)]
+        let wires = DiagramWires(layout: layout, columns: columns, active: nil)
+        let grid = wires.gridExclusions
+        let top = layout.center.y - layout.cardSize(center: true).height / 2
+        let half = DiagramStroke.weight(at: scale) / 2
+        #expect(wires.cardBounds.contains(layout.center))
+        #expect(!grid.contains(layout.center))
+        #expect(grid.contains(CGPoint(x: layout.center.x, y: top + (half + layout.glassInset) / 2)))
+        #expect(!grid.contains(CGPoint(x: layout.center.x, y: top - half - 0.1)))
+        let port = try #require(wires.ports.first)
+        #expect(grid.contains(port.point))
+    }
+
     @Test func idleCardsHaveNeutralBordersAndNoOrangeReflection() async {
         let row = TunnelRow(id: "sample", named: NamedTunnel(id: "sample", name: "Test"))
         let map = await ResourceMap.tunnel(row, api: nil, fixture: true)

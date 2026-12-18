@@ -11,7 +11,7 @@ import SwiftUI
 struct ConnectionDiagram: View {
     let map: ResourceMap
     var focus: ((Resource.ID) -> Void)?
-    @Environment(\.accessibilityReduceTransparency) private var opaque
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.displayScale) private var displayScale
     @State private var order = DiagramOrder()
     @State private var hovered: MapEndpoint?
@@ -26,6 +26,13 @@ struct ConnectionDiagram: View {
     }
 
     @GestureState private var pinch: MagnifyGesture.Value?
+    private var opaque: Bool {
+        #if compiler(>=6.2)
+        if #available(macOS 26, *) { return reduceTransparency }
+        #endif
+        return true
+    }
+
     private var selected: MapEndpoint? { order.selected }
     private var active: MapEndpoint? { hovered ?? selected }
 
@@ -270,9 +277,10 @@ struct ConnectionDiagram: View {
         .padding(.horizontal, 11 * zoom - inset).frame(width: size.width, height: size.height)
         .modifier(DiagramCardMotion(size: size, shape: shape, enabled: !opaque && drag == nil && pinch == nil))
         // Each card needs its own glass edge, including where two cards overlap.
-        .diagramSurface(shape, opaque: opaque)
+        .diagramSurface(shape, opaque: opaque, clear: true)
         .padding(inset)
-        .uncovered(in: entry.frame, by: cover)
+        // Let the front glass sample the rear card, except along the exposed rim.
+        .uncovered(in: entry.frame, by: cover.map { opaque ? $0 : layout.rimMask(around: $0) })
         .contentShape(layout.cardShape)
         .gesture(interaction(id, base: base, click: choose))
         // A pointer click should not add the macOS focus halo across the glass port.
@@ -364,10 +372,10 @@ private extension View {
         #endif
     }
 
-    @ViewBuilder func diagramSurface(_ shape: some InsettableShape, opaque: Bool) -> some View {
+    @ViewBuilder func diagramSurface(_ shape: some InsettableShape, opaque: Bool, clear: Bool = false) -> some View {
         #if compiler(>=6.2)
         if #available(macOS 26, *), !opaque {
-            glassEffect(.regular, in: shape)
+            glassEffect(clear ? .clear : .regular, in: shape)
         } else { diagramFallback(shape) }
         #else
         diagramFallback(shape)

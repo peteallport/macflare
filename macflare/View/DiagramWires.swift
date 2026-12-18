@@ -112,7 +112,8 @@ struct DiagramWires: View {
     let stack: DiagramStack?
 
     var gridExclusions: Path {
-        var path = cardBounds
+        // Leave real canvas detail under the glass, but keep dots out of the rim and ports.
+        var path = layout.rimMask(around: cardBounds)
         path.addPath(portBounds)
         return path
     }

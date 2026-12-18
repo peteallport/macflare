@@ -146,6 +146,13 @@ struct DiagramLayout {
         RoundedRectangle(cornerRadius: cardShape.cornerSize.width - glassInset, style: .continuous)
     }
 
+    /// Outer bounds include half the stroke. Keep the gap up to the glass free of sharp detail.
+    func rimMask(around bounds: Path) -> Path {
+        let width = DiagramStroke.weight(at: zoom) / 2 + glassInset
+        let stroke = bounds.strokedPath(StrokeStyle(lineWidth: 2 * width + 1))
+        return bounds.intersection(stroke)
+    }
+
     func cardSize(center: Bool) -> CGSize {
         CGSize(width: card * zoom, height: (center ? 76 : 62) * zoom)
     }
