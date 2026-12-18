@@ -246,7 +246,7 @@ struct ResourceMapTests {
         let row = TunnelRow(id: "sample", named: NamedTunnel(id: "sample", name: "Test"))
         let map = await ResourceMap.tunnel(row, api: nil, fixture: true)
         let size = CGSize(width: 1080, height: 660)
-        // Bring the second source ring into view at maximum zoom.
+        // Bring the second source ring into view at high zoom.
         let camera = DiagramCamera(zoom: 3, pan: CGSize(width: 348, height: 129))
         let layout = DiagramLayout(size: size, rows: 4, camera: camera)
         let columns = [true, false].map { DiagramColumn(map, input: $0, layout: layout) }
@@ -310,7 +310,7 @@ struct ResourceMapTests {
     func glassAndRingStayConcentricAtFractionalPositions(displayScale: CGFloat) async throws {
         let row = TunnelRow(id: "sample", named: NamedTunnel(id: "sample", name: "Test"))
         let map = await ResourceMap.tunnel(row, api: nil, fixture: true)
-        for zoom: CGFloat in [1, 1.25, 2.35, 3] {
+        for zoom: CGFloat in [1, 1.25, 2.35, 3, DiagramCamera.maximumZoom] {
             let camera = DiagramCamera(zoom: zoom, pan: CGSize(width: 0.41, height: 0.73))
             let layout = DiagramLayout(size: CGSize(width: 961, height: 660), rows: 4, camera: camera)
             let columns = [true, false].map { DiagramColumn(map, input: $0, layout: layout) }
@@ -417,10 +417,36 @@ struct ResourceMapTests {
         camera.scale(to: 2, around: anchor, minimum: 0.5)
         #expect(camera.pan == CGSize(width: 150, height: -124))
         camera.scale(to: 10, around: anchor, minimum: 0.5)
-        #expect(camera.zoom == 3)
+        #expect(camera.zoom == 3.75)
+        #expect(camera.displayedZoom == 3)
         camera.scale(to: 0, around: anchor, minimum: 0.5)
         #expect(camera.zoom == 0.5)
         #expect(camera.pan == CGSize(width: -30, height: 44))
+    }
+
+    @Test func elasticZoomResistsBothLimitsAndReturnsToTheSameAnchor() {
+        let anchor = CGPoint(x: 150, y: -90)
+        let start = DiagramCamera(zoom: 1.25, pan: CGSize(width: 40, height: -25))
+        func scaled(_ target: CGFloat, elastic: Bool = true) -> DiagramCamera {
+            var result = start
+            result.scale(to: target, around: anchor, minimum: 0.5, elastic: elastic)
+            return result
+        }
+        #expect(scaled(2) == scaled(2, elastic: false))
+        #expect(scaled(4).zoom > 3.75 && scaled(4).zoom < scaled(5).zoom)
+        #expect(scaled(0.45).zoom < 0.5 && scaled(0.45).zoom > scaled(0.2).zoom)
+        #expect(scaled(100).zoom < 3.75 * 1.14)
+        #expect(scaled(0).zoom > 0.5 * 0.86)
+        for target: CGFloat in [0.1, 8] {
+            var preview = scaled(target)
+            let settled = scaled(target, elastic: false)
+            #expect(abs((anchor.x - preview.pan.width) / preview.zoom - 88) < 0.001)
+            #expect(abs((anchor.y - preview.pan.height) / preview.zoom + 52) < 0.001)
+            preview.scale(to: preview.zoom, around: anchor, minimum: 0.5)
+            #expect(preview.zoom == settled.zoom)
+            #expect(abs(preview.pan.width - settled.pan.width) < 0.001)
+            #expect(abs(preview.pan.height - settled.pan.height) < 0.001)
+        }
     }
 
     @Test func tunnelBranchesAlignAndHighlightOnlyTheirMatchingOrigin() async {

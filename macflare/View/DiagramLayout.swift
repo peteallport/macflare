@@ -11,6 +11,7 @@ import SwiftUI
 struct DiagramCamera: Equatable {
     /// The full-size map uses 1.25 screen points per layout point.
     static let actualSize = DiagramCamera(zoom: 1.25)
+    static let maximumZoom = actualSize.zoom * 3
 
     var zoom: CGFloat
     var pan: CGSize = .zero
@@ -22,8 +23,15 @@ struct DiagramCamera: Equatable {
         pan.height += delta.height
     }
 
-    mutating func scale(to value: CGFloat, around anchor: CGPoint, minimum: CGFloat) {
-        let next = min(3, max(minimum, value))
+    mutating func scale(to value: CGFloat, around anchor: CGPoint, minimum: CGFloat, elastic: Bool = false) {
+        var next = min(Self.maximumZoom, max(minimum, value))
+        if elastic, value != next {
+            // Match the gesture at the limit, then progressively resist up to 14% extra travel.
+            let excess = value - next
+            let range = next * 0.14
+            let travel = range - range / (1 + abs(excess) / range)
+            next += excess < 0 ? -travel : travel
+        }
         let ratio = next / zoom
         pan.width = anchor.x - (anchor.x - pan.width) * ratio
         pan.height = anchor.y - (anchor.y - pan.height) * ratio
@@ -262,11 +270,18 @@ struct DiagramLayout {
 
 /// SwiftUI handles gestures and, on macOS 15 and later, the grab cursor.
 struct DiagramWheel: NSViewRepresentable {
+    enum Action {
+        case pan(CGSize)
+        case zoom(delta: CGFloat, point: CGPoint, continuous: Bool)
+        case endZoom
+    }
+
     let dragging: Bool
-    var scroll: (CGSize, CGPoint, Bool) -> Void
+    var scroll: (Action) -> Void
 
     final class WheelView: NSView {
-        var scroll: ((CGSize, CGPoint, Bool) -> Void)?
+        var scroll: ((Action) -> Void)?
+        private var zooming = false
         override var isFlipped: Bool { true }
         var dragging = false
 
@@ -282,9 +297,21 @@ struct DiagramWheel: NSViewRepresentable {
         }
 
         override func scrollWheel(with event: NSEvent) {
+            // Momentum after a Command-scroll must not turn into a pan when Command is released.
+            if !event.momentumPhase.isEmpty, zooming { return }
+            if event.phase == .ended || event.phase == .cancelled {
+                if zooming { scroll?(.endZoom) }
+                return
+            }
+            zooming = event.modifierFlags.contains(.command)
             let factor: CGFloat = event.hasPreciseScrollingDeltas ? 1 : 16
             let delta = CGSize(width: event.scrollingDeltaX * factor, height: event.scrollingDeltaY * factor)
-            scroll?(delta, convert(event.locationInWindow, from: nil), event.modifierFlags.contains(.command))
+            if zooming {
+                scroll?(.zoom(delta: delta.height, point: convert(event.locationInWindow, from: nil),
+                              continuous: !event.phase.isEmpty))
+            } else {
+                scroll?(.pan(delta))
+            }
         }
     }
 

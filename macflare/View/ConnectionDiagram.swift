@@ -12,10 +12,12 @@ struct ConnectionDiagram: View {
     let map: ResourceMap
     var focus: ((Resource.ID) -> Void)?
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.displayScale) private var displayScale
     @State private var order = DiagramOrder()
     @State private var hovered: MapEndpoint?
     @State private var camera: DiagramCamera?
+    @State private var wheelStretch: WheelStretch?
     @State private var offsets: [DiagramNode: CGSize] = [:]
     @GestureState private var drag: Drag?
     @Namespace private var canvas
@@ -23,6 +25,12 @@ struct ConnectionDiagram: View {
     private struct Drag {
         let node: DiagramNode?
         let delta: CGSize
+    }
+
+    private struct WheelStretch: Equatable {
+        let requested: CGFloat
+        let preview: DiagramCamera
+        let continuous: Bool
     }
 
     @GestureState private var pinch: MagnifyGesture.Value?
@@ -41,89 +49,142 @@ struct ConnectionDiagram: View {
             let rows = max(map.inputs.count, map.outputs.count)
             let base = DiagramLayout(size: proxy.size, rows: rows, camera: camera, offsets: offsets)
             let layout = preview(base)
-            let columns = [true, false].map { DiagramColumn(map, input: $0, layout: layout) }
-            drawing(layout, columns: columns, base: base)
-                .coordinateSpace(name: canvas)
-                .frame(width: proxy.size.width, height: proxy.size.height)
-                .clipped()
-                .contentShape(Rectangle())
-                .overlay {
-                    DiagramWheel(dragging: drag != nil) { delta, point, command in
-                        var next = camera ?? base.camera
-                        if command {
-                            next.scale(to: next.zoom * exp(delta.height / 300),
-                                       around: relative(point, in: base), minimum: base.minimum)
-                        } else {
-                            next.move(by: delta)
-                        }
-                        camera = next
-                    }
+            DiagramViewport(camera: layout.camera) { frame in
+                var current = layout
+                current.camera = frame
+                let columns = [true, false].map { DiagramColumn(map, input: $0, layout: current) }
+                return drawing(current, columns: columns, base: base)
+            }
+            .animation(pinch == nil ? returnAnimation : nil, value: pinch != nil)
+            .coordinateSpace(name: canvas)
+            .frame(width: proxy.size.width, height: proxy.size.height)
+            .clipped()
+            .contentShape(Rectangle())
+            .overlay {
+                DiagramWheel(dragging: drag != nil) { scroll($0, in: base) }
+            }
+            .diagramPointer(dragging: drag != nil)
+            .simultaneousGesture(MagnifyGesture()
+                .updating($pinch) { value, state, _ in state = value }
+                .onEnded { camera = magnified(base, $0) })
+            .overlay(alignment: .bottomTrailing) { controls(base).padding(14) }
+            .overlay(alignment: .bottomLeading) {
+                if let selected {
+                    selectionInfo(selected).padding(14).padding(.trailing, offsets.isEmpty ? 170 : 208)
                 }
-                .diagramPointer(dragging: drag != nil)
-                .simultaneousGesture(MagnifyGesture()
-                    .updating($pinch) { value, state, _ in state = value }
-                    .onEnded { camera = magnified(base, $0) })
-                .overlay(alignment: .bottomTrailing) { controls(layout, columns: columns).padding(14) }
-                .overlay(alignment: .bottomLeading) {
-                    if let selected {
-                        selectionInfo(selected).padding(14).padding(.trailing, offsets.isEmpty ? 170 : 208)
-                    }
+            }
+            .overlay(alignment: .topTrailing) {
+                if !map.unavailable.isEmpty {
+                    Text("Partial Coverage").foregroundStyle(.secondary).padding(12)
+                        .help(map.unavailable.joined(separator: ", "))
                 }
-                .overlay(alignment: .topTrailing) {
-                    if !map.unavailable.isEmpty {
-                        Text("Partial Coverage").foregroundStyle(.secondary).padding(12)
-                            .help(map.unavailable.joined(separator: ", "))
-                    }
-                }
+            }
         }
-        .onChange(of: map) { order.selected = nil; hovered = nil; resetLayout() }
+        .task(id: wheelStretch) {
+            // Mouse wheels without gesture phases need an idle cutoff.
+            guard let wheelStretch, !wheelStretch.continuous else { return }
+            do { try await Task.sleep(for: .milliseconds(150)) } catch { return }
+            releaseWheel()
+        }
+        .onChange(of: pinch != nil || drag != nil) { _, interacting in
+            if interacting { wheelStretch = nil }
+        }
+        .onDisappear { wheelStretch = nil }
+        .onChange(of: map) { order.selected = nil; hovered = nil; resetLayout(animated: false) }
     }
 
-    private func resetLayout() {
+    private func resetLayout(animated: Bool) {
         offsets.removeAll()
         order.resetMoves()
-        camera = nil
+        change(to: nil, animated: animated)
     }
 
     private func relative(_ point: CGPoint, in layout: DiagramLayout) -> CGPoint {
         CGPoint(x: point.x - layout.origin.x, y: point.y - layout.origin.y)
     }
 
-    private func magnified(_ layout: DiagramLayout, _ gesture: MagnifyGesture.Value) -> DiagramCamera {
+    private var returnAnimation: Animation? {
+        reduceMotion ? nil : .spring(duration: 0.3, bounce: 0)
+    }
+
+    private func releaseWheel() {
+        withAnimation(returnAnimation) { wheelStretch = nil }
+    }
+
+    private func scroll(_ action: DiagramWheel.Action, in layout: DiagramLayout) {
+        var next = camera ?? layout.camera
+        switch action {
+        case .endZoom:
+            releaseWheel()
+        case let .pan(delta):
+            wheelStretch = nil
+            next.move(by: delta)
+            camera = next
+        case let .zoom(delta, point, continuous):
+            guard delta != 0, pinch == nil else { return }
+            let anchor = relative(point, in: layout)
+            var start = next.zoom
+            if let stretch = wheelStretch {
+                // On reversal unwind only the visible stretch, not the full gesture distance.
+                start = (stretch.requested - next.zoom) * delta > 0 ? stretch.requested : stretch.preview.zoom
+            }
+            let target = start * exp(delta / 300)
+            var preview = next
+            next.scale(to: target, around: anchor, minimum: layout.minimum)
+            preview.scale(to: target, around: anchor, minimum: layout.minimum, elastic: !reduceMotion)
+            withAnimation(continuous || reduceMotion ? nil : .smooth(duration: 0.12)) {
+                camera = next
+                wheelStretch = preview == next ? nil : WheelStretch(requested: target, preview: preview, continuous: continuous)
+            }
+        }
+    }
+
+    private func magnified(_ layout: DiagramLayout, _ gesture: MagnifyGesture.Value, elastic: Bool = false) -> DiagramCamera {
         var next = layout.camera
-        next.scale(to: next.zoom * gesture.magnification, around: relative(gesture.startLocation, in: layout), minimum: layout.minimum)
+        next.scale(to: next.zoom * gesture.magnification, around: relative(gesture.startLocation, in: layout),
+                   minimum: layout.minimum, elastic: elastic)
         return next
     }
 
     private func preview(_ layout: DiagramLayout) -> DiagramLayout {
         var next = layout
-        if let pinch { next.camera = magnified(layout, pinch) }
+        if let pinch { next.camera = magnified(layout, pinch, elastic: !reduceMotion) }
+        else if let wheelStretch { next.camera = wheelStretch.preview }
         if let drag { next.move(drag.node, by: drag.delta) }
         return next
     }
 
-    private func controls(_ layout: DiagramLayout, columns: [DiagramColumn]) -> some View {
-        let displayedZoom = Double(layout.camera.displayedZoom)
+    private func change(to target: DiagramCamera?, animated: Bool = true) {
+        withAnimation(animated && !reduceMotion ? .smooth(duration: 0.24) : nil) {
+            wheelStretch = nil
+            camera = target
+        }
+    }
+
+    private func controls(_ layout: DiagramLayout) -> some View {
+        let bounded = pinch.map { magnified(layout, $0) } ?? layout.camera
+        let displayedZoom = Double(bounded.displayedZoom)
         func step(_ factor: CGFloat) {
-            var next = layout.camera
+            var next = bounded
             let target = factor > 1 ? max(0.25, next.zoom * factor) : next.zoom * factor
             next.scale(to: target, around: .zero, minimum: layout.minimum)
-            camera = next
+            change(to: next)
         }
         return HStack(spacing: 10) {
             Button("Zoom Out", systemImage: "minus") { step(0.8) }
-                .disabled(layout.zoom <= layout.minimum).help("Zoom Out")
-            Button { camera = .actualSize } label: {
+                .disabled(bounded.zoom <= layout.minimum).help("Zoom Out")
+            Button { change(to: .actualSize) } label: {
                 Text(displayedZoom < 0.01 ? "<1%" : displayedZoom.formatted(.percent.precision(.fractionLength(0)))).monospacedDigit()
             }.help("Actual Size")
             Button("Zoom In", systemImage: "plus") { step(1.25) }
-                .disabled(layout.zoom >= 3).help("Zoom In")
+                .disabled(bounded.zoom >= DiagramCamera.maximumZoom).help("Zoom In")
             Divider().frame(height: 16)
             Button("Fit to View", systemImage: "arrow.up.left.and.arrow.down.right") {
-                camera = layout.fitted(to: columns)
+                let columns = [true, false].map { DiagramColumn(map, input: $0, layout: layout) }
+                change(to: layout.fitted(to: columns))
             }.help("Fit to View")
             if !offsets.isEmpty {
-                Button("Reset Layout", systemImage: "arrow.counterclockwise", action: resetLayout)
+                Button("Reset Layout", systemImage: "arrow.counterclockwise") { resetLayout(animated: true) }
                     .help("Reset Layout")
             }
         }
@@ -166,7 +227,7 @@ struct ConnectionDiagram: View {
             DiagramGrid(layout: layout, exclusions: wires.gridExclusions)
                 .contentShape(Rectangle())
                 .gesture(interaction(nil, base: base) { order.selected = nil })
-                .contextMenu { Button("Reset Layout", action: resetLayout) }
+                .contextMenu { Button("Reset Layout") { resetLayout(animated: true) } }
             if !layout.overview {
                 ZStack {
                     ForEach(stack.cards.reversed()) { entry in
@@ -298,6 +359,24 @@ struct ConnectionDiagram: View {
         .accessibilityLabel(item.title + ", " + detail)
         .accessibilityAddTraits(selected == item ? [.isButton, .isSelected] : .isButton)
         .accessibilityAction { choose() }
+    }
+}
+
+/// Interpolate a single camera so the canvas, glass, and hit targets use the same geometry every frame.
+private struct DiagramViewport<Content: View>: View, Animatable {
+    var camera: DiagramCamera
+    let content: (DiagramCamera) -> Content
+
+    nonisolated var animatableData: AnimatablePair<CGFloat, CGSize.AnimatableData> {
+        get { AnimatablePair(camera.zoom, camera.pan.animatableData) }
+        set {
+            camera.zoom = newValue.first
+            camera.pan.animatableData = newValue.second
+        }
+    }
+
+    var body: some View {
+        content(camera).transaction { $0.animation = nil }
     }
 }
 

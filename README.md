@@ -52,7 +52,7 @@ Choose **Resource Map** to explore the selected account. Search by name, ID, or 
 
 Drag a card to bring it to the front, or drag the dotted canvas to pan. Hover temporarily raises a card and traces its path. Click to keep the path highlighted. Moving cards changes only the current view. Choose **Reset Layout** to restore the original positions and stacking order.
 
-Pinch or hold Command while scrolling to zoom around the pointer. Choose **Fit to View** to see all connections, or click the percentage for 100%.
+Pinch or hold Command while scrolling to zoom around the pointer up to 300%. Choose **Fit to View** to see all connections, or click the percentage to return to 100%.
 
 ![Sample Worker with a custom domain, a route, and four bindings](Docs/ResourceMap.png)
 
