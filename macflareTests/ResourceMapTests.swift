@@ -152,10 +152,12 @@ struct ResourceMapTests {
             var path = Path()
             route.append(to: &path)
             #expect(path.boundingRect.minX == route.source.x + route.portRadius)
-            for highlighted in [true, false] {
-                let stroke = DiagramStroke(scale: scale, highlighted: highlighted, dimmed: false)
-                #expect(route.portRadius > stroke.weight)
-            }
+            let normal = DiagramStroke(scale: scale, highlighted: false, dimmed: false)
+            let selected = DiagramStroke(scale: scale, highlighted: true, dimmed: true)
+            #expect(normal.weight == max(0.8, 2.2 * scale))
+            #expect(normal.weight == selected.weight)
+            #expect(selected.color == Color.accentColor)
+            #expect(route.portRadius > normal.weight)
         }
     }
 
@@ -180,6 +182,23 @@ struct ResourceMapTests {
         let top = try #require(moved.first { $0.id == .center(.minYEdge) })
         #expect(top.highlighted)
         #expect(top.point == CGPoint(x: layout.center.x, y: layout.center.y - 38 * layout.zoom))
+    }
+
+    @Test func selectedOutlineStopsAtHorizontalAndVerticalRings() async throws {
+        let row = TunnelRow(id: "sample", named: NamedTunnel(id: "sample", name: "Test"))
+        let map = await ResourceMap.tunnel(row, api: nil, fixture: true)
+        var layout = DiagramLayout(size: CGSize(width: 920, height: 650), rows: 4, camera: DiagramCamera(zoom: 1.25))
+        let active = map.inputs[0]
+        layout.move(.branch(input: false, index: 0), by: CGSize(width: -layout.column, height: 0))
+        let columns = [true, false].map { DiagramColumn(map, input: $0, layout: layout) }
+        let ports = DiagramPort.sources(columns, layout: layout, active: active)
+        let outline = layout.outline(columns: columns, ports: ports, active: active)
+        let input = try #require(ports.first { $0.id == .input(0) })
+        let top = try #require(ports.first { $0.id == .center(.minYEdge) })
+        #expect(!outline.contains(CGPoint(x: input.point.x - 1, y: input.point.y)))
+        #expect(outline.contains(CGPoint(x: input.point.x - 1, y: input.bounds.maxY + 1)))
+        #expect(!outline.contains(CGPoint(x: top.point.x, y: top.point.y + 1)))
+        #expect(outline.contains(CGPoint(x: top.bounds.maxX + 1, y: top.point.y + 1)))
     }
 
     @Test func fitIncludesCardsMovedOutsideTheViewport() async {

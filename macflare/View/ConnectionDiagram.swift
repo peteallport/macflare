@@ -152,6 +152,8 @@ struct ConnectionDiagram: View {
                 .gesture(interaction(nil, base: base) { selected = nil })
                 .contextMenu { Button("Reset Layout", action: resetLayout) }
             if !layout.overview {
+                let ports = DiagramPort.sources(columns, layout: layout, active: active)
+                let outline = layout.outline(columns: columns, ports: ports, active: active)
                 ZStack {
                     card(map.center, id: .center, layout: layout, base: base)
                         .position(layout.center)
@@ -161,22 +163,35 @@ struct ConnectionDiagram: View {
                                 .position(layout.position(index, rows: column.rows, input: column.input))
                         }
                     }
+                    // Keep the accent in the glass backdrop for the native warm reflection.
+                    outline.fill(DiagramStroke.selection).allowsHitTesting(false)
                 }.diagramGroup()
+                if active != nil {
+                    // The foreground line stays the same orange as the selected connection.
+                    outline.fill(DiagramStroke.selection).allowsHitTesting(false)
+                }
                 // Keep the clear ports above the cards, in a separate glass container
                 // so the two shapes never merge. Pointer events pass through to the map.
                 ZStack {
-                    ForEach(DiagramPort.sources(columns, layout: layout, active: active)) { port in
+                    ForEach(ports) { port in
                         let stroke = DiagramStroke(scale: layout.zoom, highlighted: port.highlighted, dimmed: active != nil)
                         // The glass ends at the inner edge of the outline. Only the outline touches the wire.
                         Circle().fill(.clear)
                             .portSurface(opaque: opaque)
-                            .padding(stroke.weight)
-                            .frame(width: port.diameter, height: port.diameter)
-                            .overlay { Circle().strokeBorder(stroke.color, lineWidth: stroke.weight) }
+                            .frame(width: port.diameter - 2 * stroke.weight, height: port.diameter - 2 * stroke.weight)
+                            .clipShape(Circle())
                             .position(port.point)
                     }
                 }
                 .diagramGroup()
+                .overlay {
+                    ForEach(ports) { port in
+                        let stroke = DiagramStroke(scale: layout.zoom, highlighted: port.highlighted, dimmed: active != nil)
+                        Circle().strokeBorder(stroke.color, lineWidth: stroke.weight)
+                            .frame(width: port.diameter, height: port.diameter)
+                            .position(port.point)
+                    }
+                }
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
             }
@@ -204,8 +219,8 @@ struct ConnectionDiagram: View {
         let center = id == .center
         let highlighted = center || item.linked(to: active)
         let zoom = layout.zoom
-        let shape = RoundedRectangle(cornerRadius: 14 * zoom, style: .continuous)
-        let height: CGFloat = center ? 76 : 62
+        let shape = layout.cardShape
+        let size = layout.cardSize(center: center)
         let shortDetail = item.detail.components(separatedBy: " · ").first ?? item.detail
         let detail = center && map.status?.isEmpty == false ? item.detail + " · " + (map.status ?? "") : item.detail
         func choose() { selected = center || selected == item ? nil : item }
@@ -226,11 +241,8 @@ struct ConnectionDiagram: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(.horizontal, 11 * zoom).frame(width: layout.card * zoom, height: height * zoom)
+        .padding(.horizontal, 11 * zoom).frame(width: size.width, height: size.height)
         .diagramSurface(shape, opaque: opaque)
-        .overlay {
-            if highlighted { shape.strokeBorder(Color.accentColor, lineWidth: center ? 1.5 : 2).allowsHitTesting(false) }
-        }
         .contentShape(shape)
         .gesture(interaction(id, base: base, click: choose))
         .focusable()

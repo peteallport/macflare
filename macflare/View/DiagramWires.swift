@@ -56,12 +56,13 @@ extension MapEndpoint {
 
 /// Keep the line and its source ring the same color and width.
 struct DiagramStroke {
+    static let selection = Color.accentColor
     let color: Color
     let weight: CGFloat
 
     init(scale: CGFloat, highlighted: Bool, dimmed: Bool) {
-        color = highlighted ? .accentColor : Color(nsColor: .systemGray).opacity(dimmed ? 0.32 : 1)
-        weight = max(0.8, (highlighted ? 2.2 : 1.55) * scale)
+        color = highlighted ? Self.selection : Color(nsColor: .systemGray).opacity(dimmed ? 0.32 : 1)
+        weight = max(0.8, 2.2 * scale)
     }
 }
 
@@ -106,7 +107,7 @@ struct DiagramWires: View {
     private func draw(_ column: DiagramColumn, in context: inout GraphicsContext, highlight: Bool) {
         let stroke = DiagramStroke(scale: layout.zoom, highlighted: highlight, dimmed: active != nil)
         var line = Path()
-        for index in column.wireIndices where !highlight || column.items[index].linked(to: active) {
+        for index in column.wireIndices where column.items[index].linked(to: active) == highlight {
             if layout.overview {
                 let point = layout.position(index, rows: column.rows, input: column.input)
                 drawThumbnail(at: point, color: highlight ? .accentColor : .secondary, in: &context)
@@ -129,6 +130,10 @@ struct DiagramPort: Identifiable {
     let point: CGPoint
     let diameter: CGFloat
     var highlighted: Bool
+
+    var bounds: CGRect {
+        CGRect(x: point.x - diameter / 2, y: point.y - diameter / 2, width: diameter, height: diameter)
+    }
 
     static func sources(_ columns: [DiagramColumn], layout: DiagramLayout, active: MapEndpoint?) -> [Self] {
         // Preserve layer order while panning. Only the center can feed multiple routes.

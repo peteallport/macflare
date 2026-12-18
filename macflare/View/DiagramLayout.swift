@@ -62,6 +62,33 @@ struct DiagramLayout {
     var gridSpacing: CGFloat { 20 * zoom }
     var column: CGFloat { (width / 2 - 16 - card / 2) * zoom }
 
+    var cardShape: RoundedRectangle { RoundedRectangle(cornerRadius: 14 * zoom, style: .continuous) }
+
+    func cardSize(center: Bool) -> CGSize {
+        CGSize(width: card * zoom, height: (center ? 76 : 62) * zoom)
+    }
+
+    /// Use the same interrupted outline for the glass reflection and the selection border.
+    func outline(columns: [DiagramColumn], ports: [DiagramPort], active: MapEndpoint?) -> Path {
+        var path = Path()
+        func addCard(at point: CGPoint, center: Bool) {
+            let size = cardSize(center: center)
+            let rect = CGRect(x: point.x - size.width / 2, y: point.y - size.height / 2, width: size.width, height: size.height)
+            let weight: CGFloat = center ? 1.5 : 2
+            let edge = cardShape.inset(by: weight / 2).path(in: rect)
+            path.addPath(edge.strokedPath(StrokeStyle(lineWidth: weight)))
+        }
+        addCard(at: center, center: true)
+        for column in columns {
+            for index in column.indices where column.items[index].linked(to: active) {
+                addCard(at: position(index, rows: column.rows, input: column.input), center: false)
+            }
+        }
+        var cutouts = Path()
+        for port in ports { cutouts.addEllipse(in: port.bounds) }
+        return path.subtracting(cutouts)
+    }
+
     func position(_ index: Int, rows: Int, input: Bool) -> CGPoint {
         let offset = CGFloat(index) - CGFloat(rows - 1) / 2
         let point = CGPoint(x: gridOrigin.x + (input ? -column : column), y: gridOrigin.y + offset * Self.pitch * zoom)
