@@ -54,6 +54,17 @@ extension MapEndpoint {
     }
 }
 
+/// Keep the line and its source ring the same color and width.
+struct DiagramStroke {
+    let color: Color
+    let weight: CGFloat
+
+    init(scale: CGFloat, highlighted: Bool, dimmed: Bool) {
+        color = highlighted ? .accentColor : Color(nsColor: .systemGray).opacity(dimmed ? 0.32 : 1)
+        weight = max(0.8, (highlighted ? 2.2 : 1.55) * scale)
+    }
+}
+
 struct DiagramWires: View {
     let layout: DiagramLayout
     let columns: [DiagramColumn]
@@ -93,8 +104,7 @@ struct DiagramWires: View {
     }
 
     private func draw(_ column: DiagramColumn, in context: inout GraphicsContext, highlight: Bool) {
-        let scale = layout.zoom
-        let color = highlight ? Color.accentColor : Color.primary
+        let stroke = DiagramStroke(scale: layout.zoom, highlighted: highlight, dimmed: active != nil)
         var line = Path()
         for index in column.wireIndices where !highlight || column.items[index].linked(to: active) {
             if layout.overview {
@@ -103,13 +113,9 @@ struct DiagramWires: View {
             }
             column.route(index, in: layout).append(to: &line)
         }
-        // Composite the entire bundle once. Shared segments keep a uniform weight.
-        var bundle = context
-        bundle.opacity = highlight ? 1 : (active == nil ? 0.5 : 0.16)
-        bundle.drawLayer { layer in
-            let weight = max(0.8, (highlight ? 2.2 : 1.55) * scale)
-            layer.stroke(line, with: .color(color), style: StrokeStyle(lineWidth: weight, lineCap: .round, lineJoin: .round))
-        }
+        // A round cap would extend half a stroke into the port.
+        context.stroke(line, with: .color(stroke.color),
+                       style: StrokeStyle(lineWidth: stroke.weight, lineCap: .butt, lineJoin: .round))
     }
 }
 
@@ -179,7 +185,7 @@ struct DiagramRoute {
     }
 
     var source: CGPoint { point(start.x, start.y) }
-    var portRadius: CGFloat { 4.5 * scale }
+    var portRadius: CGFloat { 5.5 * scale }
     var hasRoom: Bool { end.x > start.x + portRadius }
 
     func append(to line: inout Path) {

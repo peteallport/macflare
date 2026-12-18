@@ -146,6 +146,19 @@ struct ResourceMapTests {
         #expect(above.point(above.end.x, above.end.y) == CGPoint(x: 400, y: 136))
     }
 
+    @Test func wireStartsAtTheOuterEdgeOfTheGlassRing() {
+        for scale: CGFloat in [0.25, 1, 1.25, 3] {
+            let route = DiagramRoute(branch: CGPoint(x: 400 * scale, y: 0), center: .zero, input: false, card: 200, scale: scale)
+            var path = Path()
+            route.append(to: &path)
+            #expect(path.boundingRect.minX == route.source.x + route.portRadius)
+            for highlighted in [true, false] {
+                let stroke = DiagramStroke(scale: scale, highlighted: highlighted, dimmed: false)
+                #expect(route.portRadius > stroke.weight)
+            }
+        }
+    }
+
     @Test func glassPortsStraddleCardEdgesAndShareOneOriginPerSide() async throws {
         let map = await ResourceMap.tunnel(TunnelRow(id: "sample", named: NamedTunnel(id: "sample", name: "Test")), api: nil, fixture: true)
         var layout = DiagramLayout(size: CGSize(width: 920, height: 650), rows: 4, camera: DiagramCamera(zoom: 1.25))

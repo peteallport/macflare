@@ -166,11 +166,13 @@ struct ConnectionDiagram: View {
                 // so the two shapes never merge. Pointer events pass through to the map.
                 ZStack {
                     ForEach(DiagramPort.sources(columns, layout: layout, active: active)) { port in
-                        let color = port.highlighted ? Color.accentColor : Color.primary.opacity(active == nil ? 0.5 : 0.16)
-                        let weight = max(0.8, (port.highlighted ? 2.2 : 1.55) * layout.zoom)
-                        Circle().stroke(color, lineWidth: weight)
-                            .frame(width: port.diameter, height: port.diameter)
+                        let stroke = DiagramStroke(scale: layout.zoom, highlighted: port.highlighted, dimmed: active != nil)
+                        // The glass ends at the inner edge of the outline. Only the outline touches the wire.
+                        Circle().fill(.clear)
                             .portSurface(opaque: opaque)
+                            .padding(stroke.weight)
+                            .frame(width: port.diameter, height: port.diameter)
+                            .overlay { Circle().strokeBorder(stroke.color, lineWidth: stroke.weight) }
                             .position(port.point)
                     }
                 }
