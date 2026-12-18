@@ -65,6 +65,56 @@ enum DiagramNode: Hashable {
     case branch(input: Bool, index: Int)
 }
 
+/// Pointer travel is relative to the resting card so its own motion can't move the target.
+struct DiagramTilt: Equatable {
+    var lift: CGFloat = 0
+    var direction: CGSize = .zero
+
+    static func at(_ point: CGPoint, in size: CGSize) -> Self {
+        guard size.width > 0, size.height > 0 else { return Self() }
+        let x = min(1, max(-1, 2 * point.x / size.width - 1))
+        let y = min(1, max(-1, 2 * point.y / size.height - 1))
+        return Self(lift: 1, direction: CGSize(width: x, height: y))
+    }
+
+    /// Use the same projected plane for the native glass, its outline, and the wire anchors.
+    func projection(in rect: CGRect) -> ProjectionTransform {
+        guard lift > 0, rect.width > 0 else { return ProjectionTransform() }
+        let x = direction.width
+        let y = direction.height
+        let scale = 1 + 0.045 * lift
+        var plane = CATransform3DIdentity
+        plane.m34 = -1 / (rect.width * 1.6)
+        plane = CATransform3DRotate(plane, y * 0.15, 1, 0, 0)
+        plane = CATransform3DRotate(plane, -x * 0.11, 0, 1, 0)
+        plane = CATransform3DScale(plane, scale, scale, 1)
+        let dx = x * rect.width * 0.012
+        let dy = y * rect.height * 0.035
+        return ProjectionTransform(CGAffineTransform(translationX: -rect.midX, y: -rect.midY))
+            .concatenating(ProjectionTransform(plane))
+            .concatenating(ProjectionTransform(CGAffineTransform(translationX: rect.midX + dx, y: rect.midY + dy)))
+    }
+}
+
+private extension Path {
+    func projected(by transform: ProjectionTransform) -> Path {
+        guard !transform.isIdentity else { return self }
+        var path = Path()
+        forEach { element in
+            switch element {
+            case let .move(to): path.move(to: to.applying(transform))
+            case let .line(to): path.addLine(to: to.applying(transform))
+            case let .quadCurve(to, control):
+                path.addQuadCurve(to: to.applying(transform), control: control.applying(transform))
+            case let .curve(to, first, second):
+                path.addCurve(to: to.applying(transform), control1: first.applying(transform), control2: second.applying(transform))
+            case .closeSubpath: path.closeSubpath()
+            }
+        }
+        return path
+    }
+}
+
 /// Only explicit interactions change the resting stack. Hover and drag previews are temporary.
 struct DiagramOrder {
     private var moves: [DiagramNode: Int] = [:]
@@ -131,8 +181,9 @@ struct DiagramStack {
         let radius = DiagramStroke.portRadius(at: layout.zoom)
         for (index, lower) in cards.enumerated() {
             let bounds = lower.frame.insetBy(dx: -radius, dy: -radius)
-            for upper in cards.prefix(index) where upper.frame.intersects(bounds) {
-                let shape = layout.cardShape.inset(by: -half).path(in: upper.frame)
+            for upper in cards.prefix(index) where upper.id == layout.tilted || upper.frame.intersects(bounds) {
+                let shape = layout.edge(upper.id, in: upper.frame, inset: -half)
+                guard shape.boundingRect.intersects(bounds) else { continue }
                 covers[lower.id, default: Path()].addPath(shape)
                 behind[upper.id, default: [:]][lower.id] = lower.frame
             }
@@ -150,6 +201,8 @@ struct DiagramLayout {
     let fit: CGFloat
     var camera: DiagramCamera
     var offsets: [DiagramNode: CGSize] = [:]
+    var tilted: DiagramNode?
+    var tilt = DiagramTilt()
 
     init(size: CGSize, rows: Int, camera: DiagramCamera?, offsets: [DiagramNode: CGSize] = [:], headerHeight: CGFloat = 0) {
         self.offsets = offsets
@@ -180,10 +233,21 @@ struct DiagramLayout {
     var cardShape: RoundedRectangle { RoundedRectangle(cornerRadius: 14 * zoom, style: .continuous) }
 
     // Keep the native glass rim just inside the line shared by the card and its port.
-    var glassInset: CGFloat { DiagramStroke.weight(at: zoom) / 2 + min(1.25, 0.8 * zoom) }
+    var glassInset: CGFloat { DiagramStroke.weight(at: zoom) / 2 + min(0.75, 0.5 * zoom) }
 
-    var glassShape: RoundedRectangle {
-        RoundedRectangle(cornerRadius: cardShape.cornerSize.width - glassInset, style: .continuous)
+    func tilt(for node: DiagramNode) -> DiagramTilt {
+        node == tilted ? tilt : DiagramTilt()
+    }
+
+    func edge(_ node: DiagramNode, in rect: CGRect, inset: CGFloat = 0) -> Path {
+        let path = cardShape.inset(by: inset).path(in: rect)
+        return node == tilted ? path.projected(by: tilt.projection(in: rect)) : path
+    }
+
+    /// Offset after projection to keep the glass rim parallel to the stroke, even on the near corners.
+    func glassFace(_ node: DiagramNode, in rect: CGRect) -> Path {
+        let boundary = edge(node, in: rect)
+        return boundary.subtracting(boundary.strokedPath(StrokeStyle(lineWidth: 2 * glassInset)))
     }
 
     /// Outer bounds include half the stroke. Keep the gap up to the glass free of sharp detail.
@@ -202,12 +266,12 @@ struct DiagramLayout {
 
     func cardMask(columns: [DiagramColumn], excluding: Set<DiagramNode> = []) -> Path {
         var cards = Path()
-        let edge = cardShape.inset(by: -DiagramStroke.weight(at: zoom) / 2)
-        if !excluding.contains(.center) { cards.addPath(edge.path(in: cardRect(at: center))) }
+        let inset = -DiagramStroke.weight(at: zoom) / 2
+        if !excluding.contains(.center) { cards.addPath(edge(.center, in: cardRect(at: center), inset: inset)) }
         for column in columns {
             for index in column.indices where !excluding.contains(.branch(input: column.input, index: index)) {
                 let point = position(index, rows: column.rows, input: column.input)
-                cards.addPath(edge.path(in: cardRect(at: point)))
+                cards.addPath(edge(.branch(input: column.input, index: index), in: cardRect(at: point), inset: inset))
             }
         }
         return cards
@@ -225,7 +289,7 @@ struct DiagramLayout {
             let center = id == .center
             let rect = cardRect(at: point)
             let strip = min(center ? 1.5 : 2, weight / 2)
-            let edge = cardShape.inset(by: reflection ? strip / 2 : 0).path(in: rect)
+            let edge = edge(id, in: rect, inset: reflection ? strip / 2 : 0)
             let stroke = border == .backdrop ? edge : edge.strokedPath(StrokeStyle(lineWidth: reflection ? strip : weight))
             path.addPath(covers[id].map { stroke.subtracting($0) } ?? stroke)
         }

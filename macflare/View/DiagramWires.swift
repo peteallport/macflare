@@ -30,7 +30,8 @@ struct DiagramColumn {
 
     func route(_ index: Int, in layout: DiagramLayout) -> DiagramRoute {
         let point = layout.position(index, rows: rows, input: input)
-        return DiagramRoute(branch: point, center: layout.center, input: input, card: layout.card, scale: layout.zoom)
+        return DiagramRoute(branch: point, center: layout.center, input: input, card: layout.card, scale: layout.zoom,
+                            branchTilt: layout.tilt(for: .branch(input: input, index: index)), centerTilt: layout.tilt(for: .center))
     }
 
     init(_ map: ResourceMap, input: Bool, layout: DiagramLayout) {
@@ -54,28 +55,72 @@ extension MapEndpoint {
     }
 }
 
-/// Cards, wires, and source rings share one stroke at every zoom.
-struct DiagramStroke {
-    static let selection = Color.accentColor
-    static let neutral = Color(nsColor: .systemGray)
-    static let transition = Animation.easeInOut(duration: 0.13)
-    static var cardBorder: Color {
+/// Clear glass picks up the canvas underneath. Keep labels above symbols and outlines in both appearances.
+struct DiagramPalette {
+    let scheme: ColorScheme
+    var detail: Color { .primary.opacity(scheme == .light ? 0.74 : 0.68) }
+    var icon: Color { .primary.opacity(scheme == .light ? 0.68 : 0.6) }
+
+    var selection: Color {
+        guard scheme == .light else { return .accentColor }
+        if #available(macOS 15, *) { return .accentColor.mix(with: .black, by: 0.15) }
+        return Color(red: 0.8, green: 0.4, blue: 0.08)
+    }
+
+    var neutral: Color {
+        let gray = Color(nsColor: .systemGray)
+        if #available(macOS 15, *), scheme == .light { return gray.mix(with: .black, by: 0.1) }
+        return gray
+    }
+
+    var cardBorder: Color {
         if #available(macOS 15, *) {
-            return neutral.mix(with: Color(nsColor: .windowBackgroundColor), by: 0.52)
+            return neutral.mix(with: Color(nsColor: .windowBackgroundColor), by: scheme == .light ? 0.34 : 0.52)
         }
         return neutral
     }
+}
 
+/// Cards, wires, and source rings share one stroke at every zoom.
+struct DiagramStroke {
+    static let transition = Animation.easeInOut(duration: 0.13)
     let color: Color
     let weight: CGFloat
 
-    init(scale: CGFloat, highlighted: Bool) {
-        color = highlighted ? Self.selection : Self.neutral
+    init(scale: CGFloat, highlighted: Bool, palette: DiagramPalette) {
+        color = highlighted ? palette.selection : palette.neutral
         weight = Self.weight(at: scale)
     }
 
     static func weight(at scale: CGFloat) -> CGFloat { max(0.8, 2.2 * scale) }
     static func portRadius(at scale: CGFloat) -> CGFloat { 5.5 * scale }
+}
+
+/// Fade live paths. A removal transition alone would leave a snapshot of the tilted
+/// outline and its connectors behind while the card springs back.
+struct DiagramHighlight<Layer: View>: View {
+    let active: MapEndpoint?
+    let layer: (MapEndpoint) -> Layer
+    @State private var visible: [MapEndpoint] = []
+    @State private var target: MapEndpoint?
+
+    var body: some View {
+        ZStack {
+            ForEach(visible, id: \.self) { item in
+                layer(item).opacity(item == target ? 1 : 0).transition(.opacity)
+            }
+        }
+        .animation(DiagramStroke.transition, value: target)
+        .onChange(of: active, initial: true) { _, next in
+            let previous = target
+            withAnimation(DiagramStroke.transition) {
+                if let next, !visible.contains(next) { visible.append(next) }
+                target = next
+            } completion: {
+                if let previous, previous != target { visible.removeAll { $0 == previous } }
+            }
+        }
+    }
 }
 
 struct DiagramGrid: View {
@@ -142,22 +187,25 @@ struct DiagramWires: View {
     var body: some View {
         ZStack {
             // Fade the complete layer once, including shared stems and ring joins.
-            layer(highlight: false)
+            layer(linkedTo: nil)
                 .compositingGroup()
-                .opacity(active == nil ? 1 : (colorScheme == .light ? 0.54 : 0.4))
-            if let active {
-                layer(highlight: true).id(active).transition(.opacity)
+                .opacity(active == nil ? 1 : (colorScheme == .light ? 0.62 : 0.4))
+                .animation(DiagramStroke.transition, value: active)
+            DiagramHighlight(active: active) { item in
+                layer(linkedTo: item)
             }
         }
-        .animation(DiagramStroke.transition, value: active)
     }
 
-    private func layer(highlight: Bool) -> some View {
+    private func layer(linkedTo item: MapEndpoint?) -> some View {
         Canvas { context, _ in
-            let stroke = DiagramStroke(scale: layout.zoom, highlighted: highlight)
+            let highlight = item != nil
+            var connected = Set<DiagramPort.ID>()
+            let palette = DiagramPalette(scheme: colorScheme)
+            let stroke = DiagramStroke(scale: layout.zoom, highlighted: highlight, palette: palette)
             var lines = context
             if layout.overview {
-                if !highlight { drawThumbnail(at: layout.center, color: .accentColor, in: &lines) }
+                if !highlight { drawThumbnail(at: layout.center, color: palette.selection, in: &lines) }
             } else {
                 // Clip only the lines. Clipping a circle to its own edge flattens its rim.
                 lines.clip(to: cardBounds, options: .inverse)
@@ -165,12 +213,15 @@ struct DiagramWires: View {
             let style = StrokeStyle(lineWidth: stroke.weight, lineCap: .butt, lineJoin: .round)
             var path = Path()
             for column in columns {
-                for index in column.wireIndices where !highlight || column.items[index].linked(to: active) {
+                for index in column.wireIndices where !highlight || column.items[index].linked(to: item) {
                     if layout.overview {
                         let point = layout.position(index, rows: column.rows, input: column.input)
-                        drawThumbnail(at: point, color: highlight ? .accentColor : .secondary, in: &lines)
+                        drawThumbnail(at: point, color: highlight ? palette.selection : .secondary, in: &lines)
                     }
                     let route = column.route(index, in: layout)
+                    if highlight, route.hasRoom {
+                        connected.insert(column.input ? .input(index) : .center(route.sourceEdge))
+                    }
                     let owner: DiagramNode = column.input ? .branch(input: true, index: index) : .center
                     // A stem starting over a lower card must reach the edge of that card.
                     if let lower = stack?.behind[owner], lower.values.contains(where: { $0.contains(route.source) }) {
@@ -186,7 +237,7 @@ struct DiagramWires: View {
                 }
             }
             lines.stroke(path, with: .color(stroke.color), style: style)
-            for port in ports where !highlight || port.highlighted {
+            for port in ports where !highlight || connected.contains(port.id) {
                 var ring = context
                 if let cover = port.cover { ring.clip(to: cover, options: .inverse) }
                 ring.fill(port.ring(weight: stroke.weight), with: .color(stroke.color), style: FillStyle(eoFill: true))
@@ -279,19 +330,33 @@ struct DiagramRoute {
     let start: CGPoint
     let end: CGPoint
     let scale: CGFloat
+    let spine: CGFloat
 
-    init(branch: CGPoint, center: CGPoint, input: Bool, card: CGFloat, scale: CGFloat) {
+    init(branch: CGPoint, center: CGPoint, input: Bool, card: CGFloat, scale: CGFloat,
+         branchTilt: DiagramTilt = DiagramTilt(), centerTilt: DiagramTilt = DiagramTilt()) {
         let source = input ? branch : center
         let target = input ? center : branch
         let vertical = abs(source.x - target.x) < (card + 28) * scale && abs(source.y - target.y) > 80 * scale
         let distance = vertical ? target.y - source.y : target.x - source.x
         let sign: CGFloat = distance < 0 ? -1 : 1
-        let halfSize = (vertical ? DiagramLayout.cardHeight : card) / 2
+        let size = CGSize(width: card * scale, height: DiagramLayout.cardHeight * scale)
+        func attachment(_ point: CGPoint, side: CGFloat, tilt: DiagramTilt) -> CGPoint {
+            let rect = CGRect(x: point.x - size.width / 2, y: point.y - size.height / 2, width: size.width, height: size.height)
+            let anchor = vertical ? CGPoint(x: point.x, y: point.y + side * size.height / 2)
+                : CGPoint(x: point.x + side * size.width / 2, y: point.y)
+            return anchor.applying(tilt.projection(in: rect))
+        }
+        let from = attachment(source, side: sign, tilt: input ? branchTilt : centerTilt)
+        let to = attachment(target, side: -sign, tilt: input ? centerTilt : branchTilt)
+        let gap = 5 * scale
         self.vertical = vertical
         self.direction = sign
         self.scale = scale
-        start = CGPoint(x: (vertical ? source.y : source.x) * sign + halfSize * scale, y: vertical ? source.x : source.y)
-        end = CGPoint(x: (vertical ? target.y : target.x) * sign - (halfSize + 5) * scale, y: vertical ? target.x : target.y)
+        start = CGPoint(x: (vertical ? from.y : from.x) * sign, y: vertical ? from.x : from.y)
+        end = CGPoint(x: (vertical ? to.y : to.x) * sign - gap, y: vertical ? to.x : to.y)
+        // Keep shared elbows together even when just one branch tilts.
+        let sum = vertical ? source.y + target.y : source.x + target.x
+        spine = (sum * sign + DiagramStroke.portRadius(at: scale) - gap) / 2
     }
 
     func point(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
@@ -311,8 +376,8 @@ struct DiagramRoute {
         guard hasRoom else { return }
         let stem = start.x + portRadius
         let length = end.x - stem
-        let mid = (stem + end.x) / 2
         let radius = min(8 * scale, length / 3, abs(end.y - start.y) / 2)
+        let mid = max(stem + radius, min(spine, end.x - radius))
         let turn = end.y >= start.y ? radius : -radius
         // Meet the ring within its stroke so antialiasing cannot open a seam.
         let overlap = min(portRadius, DiagramStroke.weight(at: scale) / 2)

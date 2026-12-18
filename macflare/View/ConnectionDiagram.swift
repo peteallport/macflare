@@ -18,6 +18,8 @@ struct ConnectionDiagram: View {
     @Environment(\.colorScheme) private var colorScheme
     @State private var order = DiagramOrder()
     @State private var hovered: MapEndpoint?
+    @State private var hoverNode: DiagramNode?
+    @State private var tilt = DiagramTilt()
     @State private var camera: DiagramCamera?
     @State private var wheelZoom: WheelZoom?
     @State private var offsets: [DiagramNode: CGSize] = [:]
@@ -44,6 +46,8 @@ struct ConnectionDiagram: View {
         return true
     }
 
+    private var palette: DiagramPalette { DiagramPalette(scheme: colorScheme) }
+    private var motionEnabled: Bool { !reduceMotion && drag == nil && pinch == nil && wheelZoom == nil }
     private var selected: MapEndpoint? { order.selected }
     private var active: MapEndpoint? { hovered ?? selected }
 
@@ -52,9 +56,11 @@ struct ConnectionDiagram: View {
             let rows = max(map.inputs.count, map.outputs.count)
             let base = DiagramLayout(size: proxy.size, rows: rows, camera: camera, offsets: offsets, headerHeight: headerHeight)
             let layout = preview(base)
-            DiagramViewport(camera: layout.camera) { frame in
+            DiagramViewport(camera: layout.camera, tilt: motionEnabled ? tilt : DiagramTilt()) { frame, pose in
                 var current = layout
                 current.applyAnimationFrame(frame)
+                current.tilted = hoverNode
+                current.tilt = pose
                 let columns = [true, false].map { DiagramColumn(map, input: $0, layout: current) }
                 return drawing(current, columns: columns, base: base)
             }
@@ -100,8 +106,34 @@ struct ConnectionDiagram: View {
         .onChange(of: pinch != nil || drag != nil) { _, interacting in
             if interacting { wheelZoom = nil }
         }
-        .onDisappear { wheelZoom = nil }
-        .onChange(of: map) { order.selected = nil; hovered = nil; resetLayout(animated: false) }
+        .onChange(of: motionEnabled) { if !motionEnabled { tilt = DiagramTilt() } }
+        .onDisappear { wheelZoom = nil; resetHover() }
+        .onChange(of: map) { order.selected = nil; resetHover(); resetLayout(animated: false) }
+    }
+
+    private func resetHover() {
+        hovered = nil
+        hoverNode = nil
+        tilt = DiagramTilt()
+    }
+
+    private func hover(_ phase: HoverPhase, over entry: DiagramStack.Card) {
+        switch phase {
+        case let .active(point):
+            if hoverNode != entry.id || hovered == nil {
+                hoverNode = entry.id
+                hovered = entry.item
+            }
+            guard motionEnabled else { return }
+            let target = DiagramTilt.at(point, in: entry.frame.size)
+            guard tilt != target else { return }
+            withAnimation(.interactiveSpring(response: 0.18, dampingFraction: 0.86)) { tilt = target }
+        case .ended:
+            guard hoverNode == entry.id else { return }
+            hovered = nil
+            // Keep the node until its spring settles so the anchors follow it home.
+            withAnimation(returnAnimation) { tilt = DiagramTilt() }
+        }
     }
 
     private func resetLayout(animated: Bool) {
@@ -273,7 +305,7 @@ struct ConnectionDiagram: View {
                     Path(CGRect(origin: .zero, size: layout.viewport)).subtracting(wires.portBounds).fill(.white)
                 }
                 layout.outline(columns: columns, ports: ports, active: nil, border: .neutral, covers: stack.covers)
-                    .fill(DiagramStroke.cardBorder).allowsHitTesting(false)
+                    .fill(palette.cardBorder).allowsHitTesting(false)
                 accent(layout, columns: columns, ports: ports, border: .accent, stack: stack)
             }
             wires
@@ -286,7 +318,7 @@ struct ConnectionDiagram: View {
                         let diameter = port.glassDiameter(weight: DiagramStroke.weight(at: layout.zoom), displayScale: displayScale)
                         if diameter > 0 {
                             Color.clear.frame(width: diameter, height: diameter)
-                                .portSurface(opaque: opaque)
+                                .clearSurface(Circle(), opaque: opaque)
                                 .uncovered(in: CGRect(x: port.point.x - diameter / 2, y: port.point.y - diameter / 2,
                                                       width: diameter, height: diameter), by: port.cover)
                                 .position(port.point)
@@ -307,15 +339,12 @@ struct ConnectionDiagram: View {
 
     private func accent(_ layout: DiagramLayout, columns: [DiagramColumn], ports: [DiagramPort],
                         border: DiagramLayout.Border, stack: DiagramStack) -> some View {
-        ZStack {
-            if let active {
-                layout.outline(columns: columns, ports: ports, active: active, border: border, covers: stack.covers)
-                    .fill(DiagramStroke.selection).id(active).transition(.opacity)
-            }
+        DiagramHighlight(active: active) { item in
+            layout.outline(columns: columns, ports: ports, active: item, border: border, covers: stack.covers)
+                .fill(palette.selection)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .allowsHitTesting(false)
-        .animation(DiagramStroke.transition, value: active)
     }
 
     private func interaction(_ node: DiagramNode?, base: DiagramLayout, click: @escaping () -> Void) -> some Gesture {
@@ -337,9 +366,10 @@ struct ConnectionDiagram: View {
         let center = id == .center
         let highlighted = center ? active != nil : item.linked(to: active)
         let zoom = layout.zoom
-        let inset = layout.glassInset
-        let shape = layout.glassShape
-        let size = entry.frame.insetBy(dx: inset, dy: inset).size
+        let pose = layout.tilt(for: id)
+        let size = entry.frame.size
+        let rect = CGRect(origin: .zero, size: size)
+        let face = layout.glassFace(id, in: rect)
         let detail = center && map.status?.isEmpty == false ? item.detail + " · " + (map.status ?? "") : item.detail
         func choose() { order.selected = center || selected == item ? nil : item }
         // Use one high-resolution layout so glyphs stay sharp at 300% and never
@@ -349,7 +379,7 @@ struct ConnectionDiagram: View {
             Image(systemName: item.symbol)
                 .resizable().scaledToFit().fontWeight(.medium)
                 .frame(width: 27 * labelScale, height: 27 * labelScale)
-                .foregroundStyle(highlighted ? Color.accentColor : Color.primary.opacity(0.6))
+                .foregroundStyle(highlighted ? palette.selection : palette.icon)
                 .animation(DiagramStroke.transition, value: highlighted)
             VStack(alignment: .leading, spacing: 3 * labelScale) {
                 Text(item.title)
@@ -357,7 +387,7 @@ struct ConnectionDiagram: View {
                     .foregroundStyle(.primary)
                 Text(detail)
                     .font(.system(size: 11 * labelScale))
-                    .foregroundStyle(.primary.opacity(0.68))
+                    .foregroundStyle(palette.detail)
             }
             .lineLimit(1).truncationMode(.middle).minimumScaleFactor(0.85)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -366,10 +396,16 @@ struct ConnectionDiagram: View {
         .frame(width: layout.card * labelScale, height: DiagramLayout.cardHeight * labelScale)
         .scaleEffect(zoom / labelScale)
         .frame(width: size.width, height: size.height)
-        .modifier(DiagramCardMotion(size: size, shape: shape, enabled: !opaque && drag == nil && pinch == nil && wheelZoom == nil))
-        // Size native glass at the final resolution, independently of label rendering.
-        .background { Color.clear.diagramSurface(shape, opaque: opaque, clear: true) }
-        .padding(inset)
+        .offset(x: pose.direction.width * 1.7 * zoom, y: pose.direction.height * zoom)
+        .projectionEffect(pose.projection(in: rect))
+        .background {
+            let light = UnitPoint(x: 0.5 + pose.direction.width / 2, y: 0.5 + pose.direction.height / 2)
+            let sheen = Color.white.opacity(colorScheme == .light ? 0.28 : 0.11)
+            face.fill(RadialGradient(colors: [sheen, .clear], center: light, startRadius: 0, endRadius: size.width * 0.56))
+                .opacity(pose.lift)
+        }
+        // Supply the projected path directly. SwiftUI otherwise transforms the glass backdrop independently.
+        .background { Color.clear.clearSurface(face, opaque: opaque) }
         // Let the front glass sample the rear card, except along the exposed rim.
         .uncovered(in: entry.frame, by: cover.map { opaque ? $0 : layout.rimMask(around: $0) })
         .contentShape(layout.cardShape)
@@ -378,11 +414,8 @@ struct ConnectionDiagram: View {
         .focusable(interactions: .activate)
         .focusEffectDisabled(selected == item)
         .onKeyPress(.return) { choose(); return .handled }
-        .onHover { inside in
-            if inside { hovered = item }
-            else if hovered == item { hovered = nil }
-        }
-        .onDisappear { if hovered == item { hovered = nil } }
+        .onContinuousHover { hover($0, over: entry) }
+        .onDisappear { if hoverNode == id { resetHover() } }
         .help(item.title + " · " + detail)
         .accessibilityElement(children: .combine)
         .accessibilityLabel(item.title + ", " + detail)
@@ -391,64 +424,40 @@ struct ConnectionDiagram: View {
     }
 }
 
-/// Interpolate a single camera so the canvas, glass, and hit targets use the same geometry every frame.
+/// Interpolate the camera and card together so the glass, outline, and connections share every frame.
 private struct DiagramViewport<Content: View>: View, Animatable {
     var camera: DiagramCamera
-    let content: (DiagramCamera) -> Content
+    var tilt: DiagramTilt
+    let content: (DiagramCamera, DiagramTilt) -> Content
 
-    nonisolated var animatableData: AnimatablePair<CGFloat, CGSize.AnimatableData> {
-        get { AnimatablePair(camera.zoom, camera.pan.animatableData) }
+    typealias Vector = AnimatablePair<CGFloat, CGSize.AnimatableData>
+
+    nonisolated var animatableData: AnimatablePair<Vector, Vector> {
+        get {
+            AnimatablePair(Vector(camera.zoom, camera.pan.animatableData), Vector(tilt.lift, tilt.direction.animatableData))
+        }
         set {
-            camera.zoom = newValue.first
-            camera.pan.animatableData = newValue.second
+            camera.zoom = newValue.first.first
+            camera.pan.animatableData = newValue.first.second
+            tilt.lift = newValue.second.first
+            tilt.direction.animatableData = newValue.second.second
         }
     }
 
     var body: some View {
-        content(camera).transaction { $0.animation = nil }
-    }
-}
-
-/// Tilt the face while the card frame, hit target, and connector anchors stay fixed.
-private struct DiagramCardMotion: ViewModifier {
-    let size: CGSize
-    let shape: RoundedRectangle
-    let enabled: Bool
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var pointer: UnitPoint?
-
-    func body(content: Content) -> some View {
-        let location = enabled && !reduceMotion ? pointer : nil
-        let light = location ?? .center
-        let x = (light.x - 0.5) * 2
-        let y = (light.y - 0.5) * 2
-        return content
-            .rotation3DEffect(.degrees(-2.5 * y), axis: (1, 0, 0), perspective: 0.45)
-            .rotation3DEffect(.degrees(2.5 * x), axis: (0, 1, 0), perspective: 0.45)
-            .offset(x: x * size.width * 0.009, y: y * size.height * 0.018)
-            .overlay {
-                shape.fill(RadialGradient(colors: [.white.opacity(0.11), .clear], center: light,
-                                          startRadius: 0, endRadius: size.width * 0.56))
-                    .opacity(location == nil ? 0 : 1).allowsHitTesting(false)
-            }
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: location)
-            .contentShape(shape)
-            .onContinuousHover { phase in
-                if case let .active(point) = phase, enabled, !reduceMotion {
-                    pointer = UnitPoint(x: min(1, max(0, point.x / size.width)), y: min(1, max(0, point.y / size.height)))
-                } else { pointer = nil }
-            }
+        content(camera, tilt).transaction { $0.animation = nil }
     }
 }
 
 private extension View {
     func uncovered(in frame: CGRect, by cover: Path?) -> some View {
-        // Preserve the gesture and hover state as another card crosses this one.
-        mask {
+        // Leave room for the full projected card at maximum magnification.
+        let margin = max(32, frame.width * 0.1)
+        return mask {
             if let cover {
-                Path(frame).subtracting(cover).offsetBy(dx: -frame.minX, dy: -frame.minY).fill(.white)
+                Path(frame.insetBy(dx: -margin, dy: -margin)).subtracting(cover).offsetBy(dx: -frame.minX, dy: -frame.minY).fill(.white)
             } else {
-                Rectangle().inset(by: -32)
+                Rectangle().inset(by: -margin)
             }
         }
     }
@@ -461,13 +470,13 @@ private extension View {
         }
     }
 
-    @ViewBuilder func portSurface(opaque: Bool) -> some View {
+    @ViewBuilder func clearSurface(_ shape: some Shape, opaque: Bool) -> some View {
         #if compiler(>=6.2)
         if #available(macOS 26, *), !opaque {
-            glassEffect(.clear, in: Circle())
-        } else { background(Color(nsColor: .controlBackgroundColor), in: Circle()) }
+            glassEffect(.clear, in: shape)
+        } else { background(Color(nsColor: .controlBackgroundColor), in: shape) }
         #else
-        background(Color(nsColor: .controlBackgroundColor), in: Circle())
+        background(Color(nsColor: .controlBackgroundColor), in: shape)
         #endif
     }
 
@@ -481,10 +490,10 @@ private extension View {
         #endif
     }
 
-    @ViewBuilder func diagramSurface(_ shape: some InsettableShape, opaque: Bool, clear: Bool = false) -> some View {
+    @ViewBuilder func diagramSurface(_ shape: some InsettableShape, opaque: Bool) -> some View {
         #if compiler(>=6.2)
         if #available(macOS 26, *), !opaque {
-            glassEffect(clear ? .clear : .regular, in: shape)
+            glassEffect(.regular, in: shape)
         } else { diagramFallback(shape) }
         #else
         diagramFallback(shape)

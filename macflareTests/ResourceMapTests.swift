@@ -275,19 +275,78 @@ struct ResourceMapTests {
         #expect(incoming.point(incoming.end.x, incoming.end.y) == CGPoint(x: 400, y: 264))
     }
 
+    @Test(arguments: [DiagramCamera.zoomStep, DiagramCamera.actualSize.zoom, DiagramCamera.maximumZoom])
+    func glassAndOutlineMoveTogetherAcrossTheCard(scale: CGFloat) {
+        var layout = DiagramLayout(size: CGSize(width: 1080, height: 660), rows: 1, camera: DiagramCamera(zoom: scale))
+        let frame = layout.cardRect(at: layout.center)
+        let size = frame.size
+        let local = CGRect(origin: .zero, size: size)
+        let rest = layout.edge(.center, in: frame)
+        layout.tilted = .center
+        layout.tilt = .at(CGPoint(x: local.midX, y: local.midY), in: size)
+        #expect(layout.tilt.direction == .zero)
+        #expect(layout.edge(.center, in: frame).boundingRect.width > frame.width)
+
+        for side: CGFloat in [-1, 1] {
+            let cursor = CGPoint(x: local.midX * (1 + side), y: local.midY * (1 - side))
+            layout.tilt = .at(cursor, in: size)
+            let edge = layout.edge(.center, in: frame)
+            let glass = layout.glassFace(.center, in: local).offsetBy(dx: frame.minX, dy: frame.minY)
+            let rim = edge.strokedPath(StrokeStyle(lineWidth: DiagramStroke.weight(at: scale)))
+            #expect(glass.contains(layout.center))
+            #expect(glass.intersection(rim).cgPath.isEmpty)
+            #expect((edge.boundingRect.midX - frame.midX) * side > 0)
+            #expect((edge.boundingRect.midY - frame.midY) * side < 0)
+            #expect(layout.edge(.branch(input: true, index: 0), in: frame) == rest)
+        }
+        layout.tilt = DiagramTilt()
+        #expect(layout.edge(.center, in: frame) == rest)
+    }
+
+    @Test func hoverKeepsSourceRingsAndArrowGapsOnProjectedEdges() {
+        let worker = Resource(id: .init(type: "worker", raw: "edge"), name: "edge", zone: nil, tags: nil)
+        var map = ResourceMap(worker, rows: [])
+        map.inputs = [MapEndpoint("example.test", "Domain", "globe"), MapEndpoint("api.example.test", "Domain", "globe")]
+        var layout = DiagramLayout(size: CGSize(width: 1080, height: 660), rows: 2, camera: .actualSize)
+        let inputs = DiagramColumn(map, input: true, layout: layout)
+        let branch = DiagramNode.branch(input: true, index: 0)
+        let spine = inputs.route(1, in: layout).spine
+        layout.tilt = .at(.zero, in: layout.cardSize)
+        layout.tilted = branch
+        let incoming = inputs.route(0, in: layout)
+        let frame = layout.cardRect(at: layout.position(0, rows: 2, input: true))
+        let anchor = CGPoint(x: frame.maxX, y: frame.midY)
+        #expect(incoming.source == anchor.applying(layout.tilt.projection(in: frame)))
+        #expect(incoming.spine == spine)
+        #expect(layout.cardMask(columns: [inputs]).contains(incoming.source))
+
+        layout.move(branch, by: CGSize(width: layout.column, height: -200))
+        layout.tilted = .center
+        let above = inputs.route(0, in: layout)
+        let target = layout.cardRect(at: layout.center)
+        let top = CGPoint(x: target.midX, y: target.minY).applying(layout.tilt.projection(in: target))
+        let tip = above.point(above.end.x, above.end.y)
+        #expect(above.vertical)
+        #expect(tip.x == top.x)
+        #expect(abs(top.y - tip.y - 5 * layout.zoom) < 0.001)
+    }
+
     @Test func wireMeetsTheRingWithoutEnteringTheGlass() {
         for scale: CGFloat in [0.25, 1, 1.25, 3] {
             let route = DiagramRoute(branch: CGPoint(x: 400 * scale, y: 0), center: .zero, input: false, card: 200, scale: scale)
             var path = Path()
             route.append(to: &path)
-            let normal = DiagramStroke(scale: scale, highlighted: false)
-            let selected = DiagramStroke(scale: scale, highlighted: true)
+            let palette = DiagramPalette(scheme: .dark)
+            let normal = DiagramStroke(scale: scale, highlighted: false, palette: palette)
+            let selected = DiagramStroke(scale: scale, highlighted: true, palette: palette)
             let join = path.boundingRect.minX - route.source.x
             #expect(join > route.portRadius - selected.weight)
             #expect(join < route.portRadius)
             #expect(normal.weight == max(0.8, 2.2 * scale))
             #expect(normal.weight == selected.weight)
             #expect(selected.color == Color.accentColor)
+            let light = DiagramPalette(scheme: .light)
+            #expect(DiagramStroke(scale: scale, highlighted: true, palette: light).color == light.selection)
             #expect(route.portRadius > normal.weight)
         }
     }
@@ -429,8 +488,7 @@ struct ResourceMapTests {
         }
         let half = DiagramStroke.weight(at: scale) / 2
         let frame = CGRect(origin: .zero, size: layout.cardSize)
-        let inset = layout.glassInset
-        let face = layout.glassShape.path(in: frame.insetBy(dx: inset, dy: inset))
+        let face = layout.glassFace(.center, in: frame)
         #expect(face.boundingRect.minY > half)
         #expect(face.boundingRect.maxX < frame.maxX - half)
         for side: CGFloat in [-1, 1] {
