@@ -53,13 +53,15 @@ struct WorkspaceLayoutTests {
         func descendants(_ view: NSView) -> [NSView] {
             [view] + view.subviews.flatMap { descendants($0) }
         }
-        for section in [Workspace.resources, .tunnels, .resources] {
+        for (section, width) in [(Workspace.resources, 1100.0), (.tunnels, 780), (.resources, 780)] {
             host.rootView = content(section)
+            window.setContentSize(NSSize(width: width, height: 580))
             try await Task.sleep(for: .milliseconds(350))
             window.layoutIfNeeded()
             let views = descendants(host.view)
             let table = try #require(views.compactMap { $0 as? NSTableView }.first { $0.numberOfColumns >= 4 })
             #expect(table.numberOfRows > 0)
+            #expect(!table.visibleRect.isEmpty)
             let split = views.compactMap { $0 as? NSSplitView }.contains { !$0.isVertical && $0.arrangedSubviews.count == 2 }
             #expect(split == (section == .resources))
             if section == .tunnels { #expect(table.selectedRow == -1) }

@@ -52,7 +52,7 @@ Choose **Resources** in the sidebar. Select a row to explore its connections on 
 
 Drag a card to bring it to the front, or drag the dotted canvas to pan. Hover temporarily raises a card and traces its path. Click to keep the path highlighted. Moving cards changes only the current view. Choose **Reset Layout** to restore the original positions and stacking order.
 
-Pinch or hold Command while scrolling to zoom around the pointer up to 300%. Choose **Fit to View** to see all connections, or click the percentage to return to 100%.
+Pinch or hold Command while scrolling to zoom continuously around the pointer up to 300%. The map settles on the nearest 25% increment when you stop. Use **−** and **+** to move one step at a time. Choose **Fit to View** to see all connections, or click the percentage to return to 100%.
 
 ![Sample Worker with a custom domain, a route, and four bindings](Docs/ResourceMap.png)
 

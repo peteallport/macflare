@@ -164,7 +164,7 @@ struct ResourceMapTests {
     @Test func embeddedMapFitsBetweenToolbarAndControls() {
         for size in [CGSize(width: 316, height: 271), CGSize(width: 636, height: 361), CGSize(width: 900, height: 580)] {
             let layout = DiagramLayout(size: size, rows: 4, camera: nil, headerHeight: 52)
-            let card = layout.cardSize(center: false)
+            let card = layout.cardSize
             let first = layout.position(0, rows: 4, input: true)
             let last = layout.position(3, rows: 4, input: false)
             #expect(first.x - card.width / 2 >= 0)
@@ -235,8 +235,11 @@ struct ResourceMapTests {
         #expect(route.point(route.end.x, route.end.y) == CGPoint(x: 505, y: 300))
         let above = DiagramRoute(branch: CGPoint(x: 400, y: 100), center: center, input: false, card: 200, scale: 1)
         #expect(above.vertical)
-        #expect(above.source == CGPoint(x: 400, y: 262))
+        #expect(above.source == CGPoint(x: 400, y: 269))
         #expect(above.point(above.end.x, above.end.y) == CGPoint(x: 400, y: 136))
+        let incoming = DiagramRoute(branch: CGPoint(x: 400, y: 100), center: center, input: true, card: 200, scale: 1)
+        #expect(incoming.source == CGPoint(x: 400, y: 131))
+        #expect(incoming.point(incoming.end.x, incoming.end.y) == CGPoint(x: 400, y: 264))
     }
 
     @Test func wireMeetsTheRingWithoutEnteringTheGlass() {
@@ -291,7 +294,7 @@ struct ResourceMapTests {
         let columns = [DiagramColumn(map, input: true, layout: layout)]
         let wires = DiagramWires(layout: layout, columns: columns, active: nil)
         let grid = wires.gridExclusions
-        let top = layout.center.y - layout.cardSize(center: true).height / 2
+        let top = layout.center.y - layout.cardSize.height / 2
         let half = DiagramStroke.weight(at: scale) / 2
         #expect(wires.cardBounds.contains(layout.center))
         #expect(!grid.contains(layout.center))
@@ -310,7 +313,7 @@ struct ResourceMapTests {
         let neutral = layout.outline(columns: columns, ports: ports, active: nil, border: .neutral)
         #expect(layout.outline(columns: columns, ports: ports, active: nil).isEmpty)
         #expect(layout.outline(columns: columns, ports: ports, active: nil, border: .reflection).isEmpty)
-        #expect(neutral.contains(CGPoint(x: layout.center.x, y: layout.center.y - 38 * layout.zoom)))
+        #expect(neutral.contains(CGPoint(x: layout.center.x, y: layout.center.y - 31 * layout.zoom)))
         for column in columns {
             for index in column.indices {
                 let point = layout.position(index, rows: column.rows, input: column.input)
@@ -370,7 +373,8 @@ struct ResourceMapTests {
         #expect(moved.count == map.inputs.count + 2)
         let top = try #require(moved.first { $0.id == .center(.minYEdge) })
         #expect(top.highlighted)
-        #expect(top.point == CGPoint(x: layout.center.x, y: layout.center.y - 38 * layout.zoom))
+        #expect(top.point.x == layout.center.x)
+        #expect(abs(top.point.y - (layout.center.y - layout.cardSize.height / 2)) <= 0.25)
     }
 
     @Test(arguments: [0.25, 1.25, 2.35, 3] as [CGFloat])
@@ -391,7 +395,7 @@ struct ResourceMapTests {
             #expect(!reflection.contains(port.point))
         }
         let half = DiagramStroke.weight(at: scale) / 2
-        let frame = CGRect(origin: .zero, size: layout.cardSize(center: true))
+        let frame = CGRect(origin: .zero, size: layout.cardSize)
         let inset = layout.glassInset
         let face = layout.glassShape.path(in: frame.insetBy(dx: inset, dy: inset))
         #expect(face.boundingRect.minY > half)
@@ -422,6 +426,41 @@ struct ResourceMapTests {
                 #expect(point.y >= 31 * layout.zoom && point.y <= layout.viewport.height - 60)
             }
         }
+    }
+
+    @Test func zoomButtonsUseAdjacentQuarterStepsFromAnyScale() {
+        let minimum = DiagramCamera.zoomStep
+        var camera = DiagramCamera.actualSize
+        for stop in 5 ... 12 {
+            camera = camera.snapped(.higher, around: .zero, minimum: minimum)
+            #expect(camera.displayedZoom == CGFloat(stop) / 4)
+        }
+        #expect(camera.snapped(.higher, around: .zero, minimum: minimum) == camera)
+        for stop in (1 ... 11).reversed() {
+            camera = camera.snapped(.lower, around: .zero, minimum: minimum)
+            #expect(camera.displayedZoom == CGFloat(stop) / 4)
+        }
+        #expect(camera.snapped(.lower, around: .zero, minimum: minimum) == camera)
+        let fitted = DiagramCamera(zoom: 0.93 * DiagramCamera.actualSize.zoom)
+        #expect(fitted.snapped(.lower, around: .zero, minimum: minimum).displayedZoom == 0.75)
+        #expect(fitted.snapped(.higher, around: .zero, minimum: minimum).displayedZoom == 1)
+    }
+
+    @Test func continuousZoomSettlesAtTheNearestQuarterAroundThePointer() {
+        let minimum = DiagramCamera.zoomStep
+        let anchor = CGPoint(x: 150, y: -90)
+        var camera = DiagramCamera(zoom: 1.25, pan: CGSize(width: 40, height: -25))
+        for percent in [138, 152, 167, 174] {
+            camera.scale(to: CGFloat(percent) / 100 * DiagramCamera.actualSize.zoom, around: anchor, minimum: minimum)
+            #expect(abs(camera.displayedZoom * 100 - CGFloat(percent)) < 0.001)
+        }
+        let settled = camera.snapped(.nearest, around: anchor, minimum: minimum)
+        #expect(settled.displayedZoom == 1.75)
+        #expect(abs((anchor.x - settled.pan.width) / settled.zoom - 88) < 0.001)
+        #expect(abs((anchor.y - settled.pan.height) / settled.zoom + 52) < 0.001)
+        let overview = DiagramCamera(zoom: 0.12)
+        #expect(overview.snapped(.nearest, around: .zero, minimum: 0.1).zoom == 0.1)
+        #expect(overview.snapped(.higher, around: .zero, minimum: 0.1).displayedZoom == 0.25)
     }
 
     @Test func zoomKeepsThePointerOverTheSamePointAfterPanning() {

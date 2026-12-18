@@ -196,10 +196,8 @@ struct DiagramWires: View {
 
     // At a full-map scale, thousands of individual glass controls can be smaller than a pixel.
     private func drawThumbnail(at point: CGPoint, color: Color, in context: inout GraphicsContext) {
-        let width = layout.card * layout.zoom
-        let height = 62 * layout.zoom
-        let rect = CGRect(x: point.x - width / 2, y: point.y - height / 2, width: width, height: height)
-        context.fill(Path(roundedRect: rect, cornerRadius: height / 5), with: .color(color))
+        let rect = layout.cardRect(at: point)
+        context.fill(Path(roundedRect: rect, cornerRadius: rect.height / 5), with: .color(color))
     }
 }
 
@@ -287,13 +285,12 @@ struct DiagramRoute {
         let vertical = abs(source.x - target.x) < (card + 28) * scale && abs(source.y - target.y) > 80 * scale
         let distance = vertical ? target.y - source.y : target.x - source.x
         let sign: CGFloat = distance < 0 ? -1 : 1
-        let from = vertical ? (input ? 31.0 : 38.0) : card / 2
-        let to = vertical ? (input ? 38.0 : 31.0) : card / 2
+        let halfSize = (vertical ? DiagramLayout.cardHeight : card) / 2
         self.vertical = vertical
         self.direction = sign
         self.scale = scale
-        start = CGPoint(x: (vertical ? source.y : source.x) * sign + from * scale, y: vertical ? source.x : source.y)
-        end = CGPoint(x: (vertical ? target.y : target.x) * sign - (to + 5) * scale, y: vertical ? target.x : target.y)
+        start = CGPoint(x: (vertical ? source.y : source.x) * sign + halfSize * scale, y: vertical ? source.x : source.y)
+        end = CGPoint(x: (vertical ? target.y : target.x) * sign - (halfSize + 5) * scale, y: vertical ? target.x : target.y)
     }
 
     func point(_ x: CGFloat, _ y: CGFloat) -> CGPoint {

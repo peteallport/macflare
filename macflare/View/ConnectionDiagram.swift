@@ -18,7 +18,7 @@ struct ConnectionDiagram: View {
     @State private var order = DiagramOrder()
     @State private var hovered: MapEndpoint?
     @State private var camera: DiagramCamera?
-    @State private var wheelStretch: WheelStretch?
+    @State private var wheelZoom: WheelZoom?
     @State private var offsets: [DiagramNode: CGSize] = [:]
     @GestureState private var drag: Drag?
     @Namespace private var canvas
@@ -28,8 +28,9 @@ struct ConnectionDiagram: View {
         let delta: CGSize
     }
 
-    private struct WheelStretch: Equatable {
+    private struct WheelZoom: Equatable {
         let requested: CGFloat
+        let bounded: DiagramCamera
         let preview: DiagramCamera
         let continuous: Bool
     }
@@ -67,7 +68,13 @@ struct ConnectionDiagram: View {
             .diagramPointer(dragging: drag != nil)
             .simultaneousGesture(MagnifyGesture()
                 .updating($pinch) { value, state, _ in state = value }
-                .onEnded { camera = magnified(base, $0) })
+                .onEnded { gesture in
+                    let anchor = relative(gesture.startLocation, in: base)
+                    let end = magnified(base, gesture)
+                    withAnimation(returnAnimation) {
+                        camera = end.snapped(.nearest, around: anchor, minimum: base.minimum)
+                    }
+                })
             .overlay(alignment: .bottom) {
                 HStack(spacing: 8) {
                     if let selected { selectionInfo(selected, compact: proxy.size.width < 440) }
@@ -83,16 +90,16 @@ struct ConnectionDiagram: View {
                 }
             }
         }
-        .task(id: wheelStretch) {
+        .task(id: wheelZoom?.continuous == false ? wheelZoom : nil) {
             // Mouse wheels without gesture phases need an idle cutoff.
-            guard let wheelStretch, !wheelStretch.continuous else { return }
+            guard wheelZoom?.continuous == false else { return }
             do { try await Task.sleep(for: .milliseconds(150)) } catch { return }
             releaseWheel()
         }
         .onChange(of: pinch != nil || drag != nil) { _, interacting in
-            if interacting { wheelStretch = nil }
+            if interacting { wheelZoom = nil }
         }
-        .onDisappear { wheelStretch = nil }
+        .onDisappear { wheelZoom = nil }
         .onChange(of: map) { order.selected = nil; hovered = nil; resetLayout(animated: false) }
     }
 
@@ -111,7 +118,7 @@ struct ConnectionDiagram: View {
     }
 
     private func releaseWheel() {
-        withAnimation(returnAnimation) { wheelStretch = nil }
+        withAnimation(returnAnimation) { wheelZoom = nil }
     }
 
     private func scroll(_ action: DiagramWheel.Action, in layout: DiagramLayout) {
@@ -120,24 +127,27 @@ struct ConnectionDiagram: View {
         case .endZoom:
             releaseWheel()
         case let .pan(delta):
-            wheelStretch = nil
+            wheelZoom = nil
             next.move(by: delta)
             camera = next
         case let .zoom(delta, point, continuous):
             guard delta != 0, pinch == nil else { return }
             let anchor = relative(point, in: layout)
+            // Accumulate from the live scale so a gesture can pass through every zoom level.
             var start = next.zoom
-            if let stretch = wheelStretch {
+            if let wheelZoom {
+                next = wheelZoom.bounded
                 // On reversal unwind only the visible stretch, not the full gesture distance.
-                start = (stretch.requested - next.zoom) * delta > 0 ? stretch.requested : stretch.preview.zoom
+                start = (wheelZoom.requested - next.zoom) * delta > 0 ? wheelZoom.requested : wheelZoom.preview.zoom
             }
             let target = start * exp(delta / 300)
             var preview = next
             next.scale(to: target, around: anchor, minimum: layout.minimum)
             preview.scale(to: target, around: anchor, minimum: layout.minimum, elastic: !reduceMotion)
             withAnimation(continuous || reduceMotion ? nil : .smooth(duration: 0.12)) {
-                camera = next
-                wheelStretch = preview == next ? nil : WheelStretch(requested: target, preview: preview, continuous: continuous)
+                // The live preview stays in front until the gesture ends or the wheel goes idle.
+                camera = next.snapped(.nearest, around: anchor, minimum: layout.minimum)
+                wheelZoom = WheelZoom(requested: target, bounded: next, preview: preview, continuous: continuous)
             }
         }
     }
@@ -152,36 +162,33 @@ struct ConnectionDiagram: View {
     private func preview(_ layout: DiagramLayout) -> DiagramLayout {
         var next = layout
         if let pinch { next.camera = magnified(layout, pinch, elastic: !reduceMotion) }
-        else if let wheelStretch { next.camera = wheelStretch.preview }
+        else if let wheelZoom { next.camera = wheelZoom.preview }
         if let drag { next.move(drag.node, by: drag.delta) }
         return next
     }
 
     private func change(to target: DiagramCamera?, animated: Bool = true) {
         withAnimation(animated && !reduceMotion ? .smooth(duration: 0.24) : nil) {
-            wheelStretch = nil
+            wheelZoom = nil
             camera = target
         }
     }
 
     private func controls(_ layout: DiagramLayout) -> some View {
-        let bounded = pinch.map { magnified(layout, $0) } ?? layout.camera
+        let bounded = pinch.map { magnified(layout, $0) } ?? wheelZoom?.bounded ?? layout.camera
         let displayedZoom = Double(bounded.displayedZoom)
-        func step(_ factor: CGFloat) {
-            var next = bounded
-            let target = factor > 1 ? max(0.25, next.zoom * factor) : next.zoom * factor
-            next.scale(to: target, around: .zero, minimum: layout.minimum)
-            change(to: next)
+        func step(_ stop: DiagramCamera.Stop) {
+            change(to: bounded.snapped(stop, around: .zero, minimum: layout.minimum))
         }
         return HStack(spacing: 0) {
-            control("Zoom Out", symbol: "minus") { step(0.8) }
+            control("Zoom Out", symbol: "minus") { step(.lower) }
                 .disabled(bounded.zoom <= layout.minimum)
             Button { change(to: .actualSize) } label: {
                 Text(displayedZoom < 0.01 ? "<1%" : displayedZoom.formatted(.percent.precision(.fractionLength(0))))
                     .monospacedDigit().frame(minWidth: 48, minHeight: 36).contentShape(Rectangle())
             }
             .help("Actual Size")
-            control("Zoom In", symbol: "plus") { step(1.25) }
+            control("Zoom In", symbol: "plus") { step(.higher) }
                 .disabled(bounded.zoom >= DiagramCamera.maximumZoom)
             Divider().frame(height: 16)
             control("Fit to View", symbol: "viewfinder") {
@@ -332,23 +339,24 @@ struct ConnectionDiagram: View {
         let inset = layout.glassInset
         let shape = layout.glassShape
         let size = entry.frame.insetBy(dx: inset, dy: inset).size
+        let showsDetail = zoom >= 0.65
         let shortDetail = item.detail.components(separatedBy: " · ").first ?? item.detail
         let detail = center && map.status?.isEmpty == false ? item.detail + " · " + (map.status ?? "") : item.detail
         func choose() { order.selected = center || selected == item ? nil : item }
         return HStack(spacing: 8 * zoom) {
             Image(systemName: item.symbol)
-                .font(.system(size: (center ? 19 : 15) * zoom, weight: .medium))
+                .resizable().scaledToFit().fontWeight(.medium)
+                .frame(width: 27 * zoom, height: 27 * zoom)
                 .foregroundStyle(highlighted ? Color.accentColor : Color.secondary)
                 .animation(DiagramStroke.transition, value: highlighted)
-                .frame(width: 22 * zoom)
             VStack(alignment: .leading, spacing: 3 * zoom) {
                 Text(item.title)
                     .font(.system(size: 13 * zoom, weight: .semibold))
-                    .foregroundStyle(.primary).lineLimit(2).truncationMode(.middle).minimumScaleFactor(0.85)
-                if zoom >= 0.65 {
+                    .foregroundStyle(.primary).lineLimit(showsDetail ? 1 : 2).truncationMode(.middle).minimumScaleFactor(0.85)
+                if showsDetail {
                     Text(zoom >= 1 ? detail : shortDetail)
                         .font(.system(size: 11 * zoom)).foregroundStyle(.secondary)
-                        .lineLimit(center ? 2 : 1).truncationMode(.middle)
+                        .lineLimit(1).truncationMode(.middle).minimumScaleFactor(0.85)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)

@@ -18,13 +18,17 @@ struct MapTable<Map: View, Table: View>: View {
             let header = proxy.safeAreaInsets.top
             if showingMap {
                 VSplitView {
+                    // Give the split view stable pane sizes. The table's columns can be
+                    // wider than the space left between the sidebar and inspector.
                     Color.clear.overlay { map(header) }
                         .ignoresSafeArea(.container, edges: .top)
                         .frame(minHeight: 160, idealHeight: 340)
-                    table().frame(minHeight: 120, idealHeight: 200)
+                    Color.clear.overlay { table() }
+                        .frame(minHeight: 120, idealHeight: 200)
                 }
                 .background {
-                    if #available(macOS 26, *), header > 0 { MapTitlebar() }
+                    // Changing the title bar can itself invalidate the safe area.
+                    if #available(macOS 26, *) { MapTitlebar() }
                 }
             } else { table() }
         }
@@ -41,7 +45,7 @@ private struct MapTitlebar: NSViewRepresentable {
             super.viewWillMove(toWindow: newWindow)
             restore?()
             restore = nil
-            guard let newWindow else { return }
+            guard let newWindow, newWindow.styleMask.contains(.fullSizeContentView) else { return }
             let transparent = newWindow.titlebarAppearsTransparent
             let separator = newWindow.titlebarSeparatorStyle
             newWindow.titlebarAppearsTransparent = true

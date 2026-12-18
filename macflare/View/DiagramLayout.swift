@@ -12,11 +12,31 @@ struct DiagramCamera: Equatable {
     /// The full-size map uses 1.25 screen points per layout point.
     static let actualSize = DiagramCamera(zoom: 1.25)
     static let maximumZoom = actualSize.zoom * 3
+    static let zoomStep = actualSize.zoom / 4
+
+    enum Stop { case lower, nearest, higher }
 
     var zoom: CGFloat
     var pan: CGSize = .zero
 
     var displayedZoom: CGFloat { zoom / Self.actualSize.zoom }
+
+    /// A fitted map may start between stops or need a whole-map overview below 25%.
+    func snapped(_ stop: Stop, around anchor: CGPoint, minimum: CGFloat) -> Self {
+        let step = Self.zoomStep
+        let position = zoom / step
+        let target: CGFloat
+        switch stop {
+        case .lower: target = (position.rounded(.up) - 1) * step
+        case .higher: target = (position.rounded(.down) + 1) * step
+        case .nearest:
+            let nearest = position.rounded() * step
+            target = abs(zoom - minimum) < abs(zoom - nearest) ? minimum : nearest
+        }
+        var result = self
+        result.scale(to: target, around: anchor, minimum: minimum)
+        return result
+    }
 
     mutating func move(by delta: CGSize) {
         pan.width += delta.width
@@ -91,7 +111,7 @@ struct DiagramStack {
         guard !layout.overview else { cards = []; return }
         func card(_ id: DiagramNode, _ item: MapEndpoint, at point: CGPoint) -> Card {
             let priority = order.rank(id, item: item, dragging: dragging, hovered: hovered)
-            return Card(id: id, item: item, frame: layout.cardRect(at: point, center: id == .center), priority: priority)
+            return Card(id: id, item: item, frame: layout.cardRect(at: point), priority: priority)
         }
         var visible = [card(.center, center, at: layout.center)]
         for column in columns {
@@ -120,6 +140,7 @@ struct DiagramStack {
 }
 
 struct DiagramLayout {
+    static let cardHeight: CGFloat = 62
     static let pitch: CGFloat = 86
     let viewport: CGSize
     let headerHeight: CGFloat
@@ -147,7 +168,7 @@ struct DiagramLayout {
     }
 
     var overview: Bool { zoom < 0.25 }
-    var minimum: CGFloat { min(0.5, fit) }
+    var minimum: CGFloat { min(DiagramCamera.zoomStep, fit) }
     var zoom: CGFloat { camera.zoom }
     var origin: CGPoint { CGPoint(x: viewport.width / 2, y: (viewport.height + headerHeight - 60) / 2) }
     var gridOrigin: CGPoint { CGPoint(x: origin.x + camera.pan.width, y: origin.y + camera.pan.height) }
@@ -171,23 +192,21 @@ struct DiagramLayout {
         return bounds.intersection(stroke)
     }
 
-    func cardSize(center: Bool) -> CGSize {
-        CGSize(width: card * zoom, height: (center ? 76 : 62) * zoom)
-    }
+    var cardSize: CGSize { CGSize(width: card * zoom, height: Self.cardHeight * zoom) }
 
-    fileprivate func cardRect(at point: CGPoint, center: Bool) -> CGRect {
-        let size = cardSize(center: center)
+    func cardRect(at point: CGPoint) -> CGRect {
+        let size = cardSize
         return CGRect(x: point.x - size.width / 2, y: point.y - size.height / 2, width: size.width, height: size.height)
     }
 
     func cardMask(columns: [DiagramColumn], excluding: Set<DiagramNode> = []) -> Path {
         var cards = Path()
         let edge = cardShape.inset(by: -DiagramStroke.weight(at: zoom) / 2)
-        if !excluding.contains(.center) { cards.addPath(edge.path(in: cardRect(at: center, center: true))) }
+        if !excluding.contains(.center) { cards.addPath(edge.path(in: cardRect(at: center))) }
         for column in columns {
             for index in column.indices where !excluding.contains(.branch(input: column.input, index: index)) {
                 let point = position(index, rows: column.rows, input: column.input)
-                cards.addPath(edge.path(in: cardRect(at: point, center: false)))
+                cards.addPath(edge.path(in: cardRect(at: point)))
             }
         }
         return cards
@@ -203,7 +222,7 @@ struct DiagramLayout {
         let weight = DiagramStroke.weight(at: zoom)
         func addCard(at point: CGPoint, id: DiagramNode) {
             let center = id == .center
-            let rect = cardRect(at: point, center: center)
+            let rect = cardRect(at: point)
             let strip = min(center ? 1.5 : 2, weight / 2)
             let edge = cardShape.inset(by: reflection ? strip / 2 : 0).path(in: rect)
             let stroke = border == .backdrop ? edge : edge.strokedPath(StrokeStyle(lineWidth: reflection ? strip : weight))
