@@ -171,3 +171,6 @@ Signing.xcconfig
 AuthKey_*
 
 .swiftpm/
+
+# Local architecture tables from older checkouts
+/Docs/Architecture/*.tsv

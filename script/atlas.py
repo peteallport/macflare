@@ -1,16 +1,14 @@
 #!/usr/bin/env python3
 """Build a deterministic source atlas. Created by Peter C. Allport."""
 import argparse
-import json
 from pathlib import Path
 import re
 
 ROOT = Path(__file__).resolve().parents[1]
-SOURCE = ROOT / "Packages/MacflareKit/Sources/MacflareKit"
-OUT = ROOT / "Docs/Architecture"
 
 
-def inventory():
+def inventory(root):
+    source = root / "Packages/MacflareKit/Sources/MacflareKit"
     declarations = ["Kind\tName\tSource\tLine"]
     coverage = ["View\tOwner\tSource\tPreview in File"]
     calls = set()
@@ -18,9 +16,9 @@ def inventory():
     files = {}
     owners = {}
     declaration = re.compile(r"\b(struct|enum|class|actor|protocol|func|extension)\s+(\w+)")
-    for path in sorted([*SOURCE.rglob("*.swift"), *(ROOT / "macflare").rglob("*.swift")]):
-        rel = path.relative_to(ROOT).as_posix()
-        owner = path.relative_to(SOURCE).parts[1] if SOURCE in path.parents else "App"
+    for path in sorted([*source.rglob("*.swift"), *(root / "macflare").rglob("*.swift")]):
+        rel = path.relative_to(root).as_posix()
+        owner = path.relative_to(source).parts[1] if source in path.parents else "App"
         body = path.read_text()
         files[path.stem] = body
         owners.setdefault(owner, []).append(rel)
@@ -50,36 +48,51 @@ def inventory():
     endpoints = ["Type\tRelative Path\tDeclared Reads"]
     for kind, path in re.findall(r'ProductSource\("([^"]+)", "([^"]+)"', files["ProductCatalog"]):
         endpoints.append(f"{kind}\t{path}\t{', '.join(scopes.get(kind, [])) or 'See client'}")
-    if len(endpoints) < 2 or not scopes or len(coverage) < 2:
-        raise SystemExit("Missing source, scope or view inventory. Inspect parser changes.")
+    if not scopes:
+        raise SystemExit("No permission scopes found. Check the inventory parser.")
     graph = ["Caller\tPossible Callee\tSource"] + ["\t".join(row) for row in sorted(calls) if row[1] in methods]
-    overview = ["# Architecture Atlas", "", "Run `bin/macflare architecture` after moving declarations.",
-                "The call index is a lexical guide. Overloads, closures, and dynamic dispatch require source review.",
-                "The endpoint index covers literal ProductSource entries. Check live permission handling in the client.",
+    overview = ["# Architecture Atlas", "",
+                "Run `bin/macflare architecture` to refresh this page and generate local tables in `.build/architecture/`.",
+                "Run `bin/macflare architecture --check` to regenerate and validate the tables without editing this page.",
+                "CI checks that this page is current and the tables stay out of Git.", "",
+                "- `declarations.tsv` lists Swift declarations with their source files and line numbers.",
+                "- `calls.tsv` lists possible calls by name. Verify overloads, closures, and dynamic dispatch in the source.",
+                "- `view-coverage.tsv` reports whether each view’s file contains a `#Preview` marker. A marker may belong to another view.",
+                "- `endpoints.tsv` maps literal `ProductSource` paths to declared read permissions. Check live permission handling in the client.",
                 "", "~~~mermaid", "flowchart LR", "  Host --> MacflareKit", "  MacflareKit --> View",
-                "  View --> Controller", "  Controller --> Model", "  Model --> Network", "  Model --> Security", "~~~", ""]
-    for name in ("declarations", "calls", "view-coverage", "endpoints"):
-        overview.append(f"- [{name.replace('-', ' ').title()}]({name}.tsv)")
+                "  View --> Controller", "  Controller --> Model", "  Model --> Network", "  Model --> Security", "~~~"]
     for owner, paths in sorted(owners.items()):
         overview.extend(["", f"## {owner}", ""])
         overview.extend(f"- [{Path(p).stem}](../../{p})" for p in paths)
-    return {"README.md": overview, "declarations.tsv": declarations, "calls.tsv": graph,
-            "view-coverage.tsv": coverage, "endpoints.tsv": endpoints}
+    return overview, {"declarations.tsv": declarations, "calls.tsv": graph,
+                      "view-coverage.tsv": coverage, "endpoints.tsv": endpoints}
+
+
+def generate(root, check):
+    overview, tables = inventory(root)
+    output = root / ".build/architecture"
+    output.mkdir(parents=True, exist_ok=True)
+    for name, lines in tables.items():
+        if len(lines) < 2:
+            raise SystemExit(f"No data rows in {name}. Check the inventory parser.")
+        columns = len(lines[0].split("\t"))
+        for number, line in enumerate(lines[1:], 2):
+            fields = line.split("\t")
+            if len(fields) != columns or len(line.splitlines()) != 1 or not all(field.strip() for field in fields):
+                raise SystemExit(f"Invalid row {number} in {name}.")
+        (output / name).write_text("\n".join(lines) + "\n")
+
+    page = root / "Docs/Architecture/README.md"
+    expected = "\n".join(overview) + "\n"
+    if check:
+        if not page.is_file() or page.read_text() != expected:
+            raise SystemExit("Refresh Docs/Architecture/README.md with bin/macflare architecture.")
+    else:
+        page.parent.mkdir(parents=True, exist_ok=True)
+        page.write_text(expected)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--check", action="store_true")
-    args = parser.parse_args()
-    stale = []
-    for name, lines in inventory().items():
-        path = OUT / name
-        text = "\n".join(lines) + "\n"
-        if not path.exists() or path.read_text() != text:
-            if args.check:
-                stale.append(name)
-            else:
-                OUT.mkdir(parents=True, exist_ok=True)
-                path.write_text(text)
-    if stale:
-        raise SystemExit("Refresh with bin/macflare architecture: " + ", ".join(stale))
+    generate(ROOT, parser.parse_args().check)
