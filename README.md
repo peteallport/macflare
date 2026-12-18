@@ -50,7 +50,9 @@ Use the [packaged build](CONTRIBUTING.md#packaging-the-tunnel-connector) to run 
 
 Choose **Resource Map** to explore the selected account. Search by name, ID, or type. Select a node and choose **Focus** to follow a matched resource. The map shows configured relationships. Lines do not indicate traffic or health.
 
-Drag a card to move it, or drag the dotted canvas to pan. Moving cards changes only the current view. Choose **Reset Layout** to restore the arrangement. Pinch or hold Command while scrolling to zoom around the pointer. Choose **Fit to View** to see all connections, or click the percentage for 100%. Hover to trace a path and click to keep it highlighted.
+Drag a card to bring it to the front, or drag the dotted canvas to pan. Hover temporarily raises a card and traces its path. Click to keep the path highlighted. Moving cards changes only the current view. Choose **Reset Layout** to restore the original positions and stacking order.
+
+Pinch or hold Command while scrolling to zoom around the pointer. Choose **Fit to View** to see all connections, or click the percentage for 100%.
 
 ![Sample Worker with a custom domain, a route, and four bindings](Docs/ResourceMap.png)
 

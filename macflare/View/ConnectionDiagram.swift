@@ -13,9 +13,8 @@ struct ConnectionDiagram: View {
     var focus: ((Resource.ID) -> Void)?
     @Environment(\.accessibilityReduceTransparency) private var opaque
     @Environment(\.displayScale) private var displayScale
-    @State private var selected: MapEndpoint?
+    @State private var order = DiagramOrder()
     @State private var hovered: MapEndpoint?
-    @State private var lastMoved: DiagramNode?
     @State private var camera: DiagramCamera?
     @State private var offsets: [DiagramNode: CGSize] = [:]
     @GestureState private var drag: Drag?
@@ -27,6 +26,7 @@ struct ConnectionDiagram: View {
     }
 
     @GestureState private var pinch: MagnifyGesture.Value?
+    private var selected: MapEndpoint? { order.selected }
     private var active: MapEndpoint? { hovered ?? selected }
 
     var body: some View {
@@ -69,12 +69,12 @@ struct ConnectionDiagram: View {
                     }
                 }
         }
-        .onChange(of: map) { selected = nil; hovered = nil; resetLayout() }
+        .onChange(of: map) { order.selected = nil; hovered = nil; resetLayout() }
     }
 
     private func resetLayout() {
         offsets.removeAll()
-        lastMoved = nil
+        order.resetMoves()
         camera = nil
     }
 
@@ -133,7 +133,7 @@ struct ConnectionDiagram: View {
             if let id = item.resource, let focus {
                 Button("Focus") { focus(id) }
             }
-            Button("Clear Selection", systemImage: "xmark") { selected = nil }
+            Button("Clear Selection", systemImage: "xmark") { order.selected = nil }
                 .buttonStyle(.borderless).labelStyle(.iconOnly)
         }
         .padding(.horizontal, 14).padding(.vertical, 8)
@@ -150,14 +150,14 @@ struct ConnectionDiagram: View {
 
     private func drawing(_ layout: DiagramLayout, columns: [DiagramColumn], base: DiagramLayout) -> some View {
         let stack = DiagramStack(layout: layout, center: map.center, columns: columns, dragging: drag?.node,
-                                 hovered: hovered, selected: selected, lastMoved: lastMoved)
+                                 hovered: hovered, order: order)
         let wires = DiagramWires(layout: layout, columns: columns, active: active == map.center ? nil : active,
                                  displayScale: displayScale, stack: stack)
         let ports = wires.ports
         return ZStack {
-            DiagramGrid(layout: layout, portBounds: wires.portBounds)
+            DiagramGrid(layout: layout, exclusions: wires.gridExclusions)
                 .contentShape(Rectangle())
-                .gesture(interaction(nil, base: base) { selected = nil })
+                .gesture(interaction(nil, base: base) { order.selected = nil })
                 .contextMenu { Button("Reset Layout", action: resetLayout) }
             if !layout.overview {
                 ZStack {
@@ -167,7 +167,6 @@ struct ConnectionDiagram: View {
                     }
                     accent(layout, columns: columns, ports: ports, border: .reflection, stack: stack)
                 }
-                .diagramGroup()
                 .background {
                     // Let the native glass refract the selection color across the card.
                     if !opaque {
@@ -231,7 +230,7 @@ struct ConnectionDiagram: View {
             .onEnded { value in
                 var result = base
                 result.move(node, by: value.translation)
-                if let node { lastMoved = node }
+                if let node { order.didMove(node) }
                 offsets = result.offsets
                 camera = result.camera
             }
@@ -244,11 +243,12 @@ struct ConnectionDiagram: View {
         let center = id == .center
         let highlighted = center ? active != nil : item.linked(to: active)
         let zoom = layout.zoom
-        let shape = layout.cardShape
-        let size = layout.cardSize(center: center)
+        let inset = layout.glassInset
+        let shape = layout.glassShape
+        let size = entry.frame.insetBy(dx: inset, dy: inset).size
         let shortDetail = item.detail.components(separatedBy: " · ").first ?? item.detail
         let detail = center && map.status?.isEmpty == false ? item.detail + " · " + (map.status ?? "") : item.detail
-        func choose() { selected = center || selected == item ? nil : item }
+        func choose() { order.selected = center || selected == item ? nil : item }
         return HStack(spacing: 8 * zoom) {
             Image(systemName: item.symbol)
                 .font(.system(size: (center ? 19 : 15) * zoom, weight: .medium))
@@ -267,11 +267,13 @@ struct ConnectionDiagram: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(.horizontal, 11 * zoom).frame(width: size.width, height: size.height)
+        .padding(.horizontal, 11 * zoom - inset).frame(width: size.width, height: size.height)
         .modifier(DiagramCardMotion(size: size, shape: shape, enabled: !opaque && drag == nil && pinch == nil))
-        .uncovered(in: entry.frame, by: cover)
+        // Each card needs its own glass edge, including where two cards overlap.
         .diagramSurface(shape, opaque: opaque)
-        .contentShape(shape)
+        .padding(inset)
+        .uncovered(in: entry.frame, by: cover)
+        .contentShape(layout.cardShape)
         .gesture(interaction(id, base: base, click: choose))
         // A pointer click should not add the macOS focus halo across the glass port.
         .focusable(interactions: .activate)

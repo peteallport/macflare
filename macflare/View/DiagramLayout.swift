@@ -31,6 +31,35 @@ enum DiagramNode: Hashable {
     case branch(input: Bool, index: Int)
 }
 
+/// Only explicit interactions change the resting stack. Hover and drag previews are temporary.
+struct DiagramOrder {
+    private var moves: [DiagramNode: Int] = [:]
+    private var sequence = 0
+    private var selectionOnTop = false
+    var selected: MapEndpoint? {
+        didSet { selectionOnTop = selected != nil }
+    }
+
+    mutating func didMove(_ node: DiagramNode) {
+        sequence += 1
+        moves[node] = sequence
+        selectionOnTop = false
+    }
+
+    mutating func resetMoves() {
+        moves.removeAll()
+        sequence = 0
+        selectionOnTop = selected != nil
+    }
+
+    func rank(_ node: DiagramNode, item: MapEndpoint, dragging: DiagramNode?, hovered: MapEndpoint?) -> Int {
+        if node == dragging { return sequence + 3 }
+        if item == hovered { return sequence + 2 }
+        if selectionOnTop, item == selected { return sequence + 1 }
+        return moves[node, default: 0]
+    }
+}
+
 /// The same front-to-back order controls hit testing, glass, outlines, and ports.
 struct DiagramStack {
     struct Card: Identifiable {
@@ -45,10 +74,10 @@ struct DiagramStack {
     var behind = [DiagramNode: [DiagramNode: CGRect]]()
 
     init(layout: DiagramLayout, center: MapEndpoint, columns: [DiagramColumn], dragging: DiagramNode?,
-         hovered: MapEndpoint?, selected: MapEndpoint?, lastMoved: DiagramNode?) {
+         hovered: MapEndpoint?, order: DiagramOrder) {
         guard !layout.overview else { cards = []; return }
         func card(_ id: DiagramNode, _ item: MapEndpoint, at point: CGPoint) -> Card {
-            let priority = id == dragging ? 3 : item == hovered ? 2 : item == selected ? 1 : 0
+            let priority = order.rank(id, item: item, dragging: dragging, hovered: hovered)
             return Card(id: id, item: item, frame: layout.cardRect(at: point, center: id == .center), priority: priority)
         }
         var visible = [card(.center, center, at: layout.center)]
@@ -61,10 +90,7 @@ struct DiagramStack {
         // Sort only the visible cards. The original indices still define the route order.
         cards = visible.sorted { lhs, rhs in
             if lhs.priority != rhs.priority { return lhs.priority > rhs.priority }
-            let left = lhs.item.lastChanged ?? .distantPast
-            let right = rhs.item.lastChanged ?? .distantPast
-            if left != right { return left > right }
-            return lhs.id == lastMoved && rhs.id != lastMoved
+            return (lhs.item.lastChanged ?? .distantPast) > (rhs.item.lastChanged ?? .distantPast)
         }
         guard !layout.offsets.isEmpty else { return }
         let half = DiagramStroke.weight(at: layout.zoom) / 2
@@ -112,6 +138,13 @@ struct DiagramLayout {
     var column: CGFloat { (width / 2 - 16 - card / 2) * zoom }
 
     var cardShape: RoundedRectangle { RoundedRectangle(cornerRadius: 14 * zoom, style: .continuous) }
+
+    // Keep the native glass rim just inside the line shared by the card and its port.
+    var glassInset: CGFloat { DiagramStroke.weight(at: zoom) / 2 + min(1.25, 0.8 * zoom) }
+
+    var glassShape: RoundedRectangle {
+        RoundedRectangle(cornerRadius: cardShape.cornerSize.width - glassInset, style: .continuous)
+    }
 
     func cardSize(center: Bool) -> CGSize {
         CGSize(width: card * zoom, height: (center ? 76 : 62) * zoom)

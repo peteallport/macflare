@@ -80,7 +80,7 @@ struct DiagramStroke {
 
 struct DiagramGrid: View {
     let layout: DiagramLayout
-    let portBounds: Path
+    let exclusions: Path
 
     var body: some View {
         Canvas { context, size in
@@ -95,7 +95,7 @@ struct DiagramGrid: View {
                         dots.addEllipse(in: CGRect(x: x - radius, y: y - radius, width: radius * 2, height: radius * 2))
                     }
                 }
-                context.clip(to: portBounds, options: .inverse)
+                context.clip(to: exclusions, options: .inverse)
                 context.fill(dots, with: .color(.primary.opacity(min(0.2, (spacing - 5) / 50))))
             }
         }
@@ -108,7 +108,14 @@ struct DiagramWires: View {
     let active: MapEndpoint?
     let ports: [DiagramPort]
     let portBounds: Path
+    let cardBounds: Path
     let stack: DiagramStack?
+
+    var gridExclusions: Path {
+        var path = cardBounds
+        path.addPath(portBounds)
+        return path
+    }
 
     init(layout: DiagramLayout, columns: [DiagramColumn], active: MapEndpoint?, displayScale: CGFloat = 2,
          stack: DiagramStack? = nil) {
@@ -116,6 +123,7 @@ struct DiagramWires: View {
         self.layout = layout
         self.columns = columns
         self.active = active
+        cardBounds = layout.overview ? Path() : layout.cardMask(columns: columns)
         let sources = layout.overview ? [] : DiagramPort.sources(columns, layout: layout, active: active, displayScale: displayScale)
         ports = sources.compactMap { source in
             guard let cover = stack?.covers[source.owner], cover.boundingRect.intersects(source.bounds) else { return source }
@@ -150,7 +158,7 @@ struct DiagramWires: View {
                 if !highlight { drawThumbnail(at: layout.center, color: .accentColor, in: &lines) }
             } else {
                 // Clip only the lines. Clipping a circle to its own edge flattens its rim.
-                lines.clip(to: layout.cardMask(columns: columns), options: .inverse)
+                lines.clip(to: cardBounds, options: .inverse)
             }
             let style = StrokeStyle(lineWidth: stroke.weight, lineCap: .butt, lineJoin: .round)
             var path = Path()

@@ -45,14 +45,26 @@ struct ResourceMapTests {
         var layout = DiagramLayout(size: CGSize(width: 1080, height: 660), rows: 2, camera: DiagramCamera(zoom: 1.25))
         layout.move(newer, by: CGSize(width: -40, height: -DiagramLayout.pitch * layout.zoom))
         let columns = [true, false].map { DiagramColumn(map, input: $0, layout: layout) }
-        func stack(dragging: DiagramNode? = nil, hovered: MapEndpoint? = nil, selected: MapEndpoint? = nil) -> DiagramStack {
+        var order = DiagramOrder()
+        func stack(dragging: DiagramNode? = nil, hovered: MapEndpoint? = nil) -> DiagramStack {
             DiagramStack(layout: layout, center: map.center, columns: columns, dragging: dragging,
-                         hovered: hovered, selected: selected, lastMoved: older)
+                         hovered: hovered, order: order)
         }
         #expect(stack().cards.first?.id == newer)
-        #expect(stack(hovered: map.inputs[0], selected: map.inputs[1]).cards.first?.id == older)
+        order.selected = map.inputs[1]
+        #expect(stack(hovered: map.inputs[0]).cards.first?.id == older)
         #expect(stack(dragging: older, hovered: map.inputs[1]).cards.first?.id == older)
-        let selected = stack(selected: map.inputs[0])
+        order.didMove(older)
+        #expect(stack(hovered: map.inputs[1]).cards.first?.id == newer)
+        #expect(stack().cards.first?.id == older)
+        order.selected = nil
+        #expect(stack().cards.first?.id == older)
+        order.didMove(.center)
+        #expect(stack().cards.map(\.id) == [.center, older, newer])
+        order.didMove(newer)
+        #expect(stack().cards.map(\.id) == [newer, .center, older])
+        order.selected = map.inputs[0]
+        let selected = stack()
         #expect(selected.cards.first?.id == older)
         let wires = DiagramWires(layout: layout, columns: columns, active: map.inputs[0], stack: selected)
         #expect(!wires.ports.contains { $0.id == .input(1) })
@@ -62,10 +74,14 @@ struct ResourceMapTests {
         let border = layout.outline(columns: columns, ports: wires.ports, active: nil, border: .neutral, covers: selected.covers)
         #expect(!border.contains(point))
 
+        order.selected = nil
+        order.resetMoves()
+        #expect(stack().cards.first?.id == newer)
+        order.didMove(newer)
         map.inputs[0].lastChanged = nil
         map.inputs[1].lastChanged = nil
         let undated = DiagramStack(layout: layout, center: map.center, columns: [DiagramColumn(map, input: true, layout: layout)],
-                                   dragging: nil, hovered: nil, selected: nil, lastMoved: newer)
+                                   dragging: nil, hovered: nil, order: order)
         #expect(undated.cards.map(\.id) == [newer, .center, older])
     }
 
@@ -337,6 +353,11 @@ struct ResourceMapTests {
             #expect(!reflection.contains(port.point))
         }
         let half = DiagramStroke.weight(at: scale) / 2
+        let frame = CGRect(origin: .zero, size: layout.cardSize(center: true))
+        let inset = layout.glassInset
+        let face = layout.glassShape.path(in: frame.insetBy(dx: inset, dy: inset))
+        #expect(face.boundingRect.minY > half)
+        #expect(face.boundingRect.maxX < frame.maxX - half)
         for side: CGFloat in [-1, 1] {
             let x = columns[0].route(0, in: layout).source.x + side * half
             let y = columns[1].route(0, in: layout).source.y + side * half
