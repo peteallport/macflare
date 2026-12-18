@@ -57,11 +57,20 @@ extension MapEndpoint {
 /// Cards, wires, and source rings share one stroke at every zoom.
 struct DiagramStroke {
     static let selection = Color.accentColor
+    static let neutral = Color(nsColor: .systemGray)
+    static let transition = Animation.easeInOut(duration: 0.13)
+    static var cardBorder: Color {
+        if #available(macOS 15, *) {
+            return neutral.mix(with: Color(nsColor: .windowBackgroundColor), by: 0.52)
+        }
+        return neutral
+    }
+
     let color: Color
     let weight: CGFloat
 
-    init(scale: CGFloat, highlighted: Bool, dimmed: Bool) {
-        color = highlighted ? Self.selection : Color(nsColor: .systemGray).opacity(dimmed ? 0.32 : 1)
+    init(scale: CGFloat, highlighted: Bool) {
+        color = highlighted ? Self.selection : Self.neutral
         weight = Self.weight(at: scale)
     }
 
@@ -99,28 +108,56 @@ struct DiagramWires: View {
     let ports: [DiagramPort]
     let portBounds: Path
 
-    init(layout: DiagramLayout, columns: [DiagramColumn], active: MapEndpoint?) {
+    init(layout: DiagramLayout, columns: [DiagramColumn], active: MapEndpoint?, displayScale: CGFloat = 2) {
         self.layout = layout
         self.columns = columns
         self.active = active
-        ports = layout.overview ? [] : DiagramPort.sources(columns, layout: layout, active: active)
+        ports = layout.overview ? [] : DiagramPort.sources(columns, layout: layout, active: active, displayScale: displayScale)
         var bounds = Path()
         for port in ports { bounds.addEllipse(in: port.bounds) }
         portBounds = bounds
     }
 
     var body: some View {
-        Canvas { context, _ in
-            if layout.overview {
-                drawThumbnail(at: layout.center, color: .accentColor, in: &context)
-            } else {
-                // Wires pass behind cards, except where a source ring straddles the edge.
-                let cards = layout.cardMask(columns: columns)
-                context.clip(to: cards.subtracting(portBounds), options: .inverse)
+        ZStack {
+            // Fade the complete layer once, including shared stems and ring joins.
+            layer(highlight: false)
+                .compositingGroup()
+                .opacity(active == nil ? 1 : 0.32)
+            if let active {
+                layer(highlight: true).id(active).transition(.opacity)
             }
-            draw(in: &context, highlight: false)
-            if active != nil { draw(in: &context, highlight: true) }
         }
+        .animation(DiagramStroke.transition, value: active)
+    }
+
+    private func layer(highlight: Bool) -> some View {
+        Canvas { context, _ in
+            let stroke = DiagramStroke(scale: layout.zoom, highlighted: highlight)
+            var lines = context
+            if layout.overview {
+                if !highlight { drawThumbnail(at: layout.center, color: .accentColor, in: &lines) }
+            } else {
+                // Clip only the lines. Clipping a circle to its own edge flattens its rim.
+                lines.clip(to: layout.cardMask(columns: columns), options: .inverse)
+            }
+            var path = Path()
+            for column in columns {
+                for index in column.wireIndices where !highlight || column.items[index].linked(to: active) {
+                    if layout.overview {
+                        let point = layout.position(index, rows: column.rows, input: column.input)
+                        drawThumbnail(at: point, color: highlight ? .accentColor : .secondary, in: &lines)
+                    }
+                    column.route(index, in: layout).append(to: &path)
+                }
+            }
+            lines.stroke(path, with: .color(stroke.color),
+                         style: StrokeStyle(lineWidth: stroke.weight, lineCap: .butt, lineJoin: .round))
+            for port in ports where !highlight || port.highlighted {
+                context.fill(port.ring(weight: stroke.weight), with: .color(stroke.color), style: FillStyle(eoFill: true))
+            }
+        }
+        .allowsHitTesting(false)
     }
 
     // At a full-map scale, thousands of individual glass controls can be smaller than a pixel.
@@ -129,27 +166,6 @@ struct DiagramWires: View {
         let height = 62 * layout.zoom
         let rect = CGRect(x: point.x - width / 2, y: point.y - height / 2, width: width, height: height)
         context.fill(Path(roundedRect: rect, cornerRadius: height / 5), with: .color(color))
-    }
-
-    private func draw(in context: inout GraphicsContext, highlight: Bool) {
-        let stroke = DiagramStroke(scale: layout.zoom, highlighted: highlight, dimmed: active != nil)
-        var line = Path()
-        for column in columns {
-            for index in column.wireIndices where column.items[index].linked(to: active) == highlight {
-                if layout.overview {
-                    let point = layout.position(index, rows: column.rows, input: column.input)
-                    drawThumbnail(at: point, color: highlight ? .accentColor : .secondary, in: &context)
-                }
-                column.route(index, in: layout).append(to: &line)
-            }
-        }
-        // Applying the color once to the whole path prevents translucent joins from stacking.
-        for port in ports where port.highlighted == highlight {
-            line.addEllipse(in: port.ringBounds(weight: stroke.weight))
-        }
-        // A round cap would extend half a stroke into the port.
-        context.stroke(line, with: .color(stroke.color),
-                       style: StrokeStyle(lineWidth: stroke.weight, lineCap: .butt, lineJoin: .round))
     }
 }
 
@@ -172,11 +188,21 @@ struct DiagramPort: Identifiable {
         bounds.insetBy(dx: weight / 2, dy: weight / 2)
     }
 
-    func glassDiameter(weight: CGFloat) -> CGFloat {
-        diameter - 2 * weight
+    func ring(weight: CGFloat) -> Path {
+        Path { path in
+            path.addEllipse(in: bounds)
+            path.addEllipse(in: bounds.insetBy(dx: weight, dy: weight))
+        }
     }
 
-    static func sources(_ columns: [DiagramColumn], layout: DiagramLayout, active: MapEndpoint?) -> [Self] {
+    /// Leave room for the native glass rim and round inward on both sides.
+    func glassDiameter(weight: CGFloat, displayScale: CGFloat) -> CGFloat {
+        let radius = diameter / 2 - weight
+        let inset = min(1.25, radius * 0.18)
+        return 2 * max(0, floor((radius - inset) * displayScale)) / displayScale
+    }
+
+    static func sources(_ columns: [DiagramColumn], layout: DiagramLayout, active: MapEndpoint?, displayScale: CGFloat = 2) -> [Self] {
         // Preserve layer order while panning. Only the center can feed multiple routes.
         var ports = [Self]()
         var shared = [ID: Int]()
@@ -191,7 +217,9 @@ struct DiagramPort: Identifiable {
                     continue
                 }
                 if !column.input { shared[id] = ports.count }
-                ports.append(Self(id: id, point: route.source, diameter: 2 * route.portRadius, highlighted: linked))
+                let point = CGPoint(x: (route.source.x * displayScale).rounded() / displayScale,
+                                    y: (route.source.y * displayScale).rounded() / displayScale)
+                ports.append(Self(id: id, point: point, diameter: 2 * route.portRadius, highlighted: linked))
             }
         }
         return ports

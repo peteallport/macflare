@@ -151,8 +151,8 @@ struct ResourceMapTests {
             let route = DiagramRoute(branch: CGPoint(x: 400 * scale, y: 0), center: .zero, input: false, card: 200, scale: scale)
             var path = Path()
             route.append(to: &path)
-            let normal = DiagramStroke(scale: scale, highlighted: false, dimmed: false)
-            let selected = DiagramStroke(scale: scale, highlighted: true, dimmed: true)
+            let normal = DiagramStroke(scale: scale, highlighted: false)
+            let selected = DiagramStroke(scale: scale, highlighted: true)
             let join = path.boundingRect.minX - route.source.x
             #expect(join > route.portRadius - selected.weight)
             #expect(join < route.portRadius)
@@ -175,7 +175,7 @@ struct ResourceMapTests {
         let port = try #require(wires.ports.first { $0.id == .input(1) })
         let weight = DiagramStroke.weight(at: layout.zoom)
         let ring = port.ringBounds(weight: weight)
-        #expect(abs(ring.width - weight - port.glassDiameter(weight: weight)) < 0.001)
+        #expect(port.glassDiameter(weight: weight, displayScale: 2) < ring.width - weight)
 
         let renderer = ImageRenderer(content: wires.frame(width: size.width, height: size.height))
         let bitmap = NSBitmapImageRep(cgImage: try #require(renderer.cgImage))
@@ -189,6 +189,55 @@ struct ResourceMapTests {
         #expect(try alpha(port.point.x) == 0)
     }
 
+    @Test func idleCardsHaveNeutralBordersAndNoOrangeReflection() async {
+        let row = TunnelRow(id: "sample", named: NamedTunnel(id: "sample", name: "Test"))
+        let map = await ResourceMap.tunnel(row, api: nil, fixture: true)
+        let layout = DiagramLayout(size: CGSize(width: 1080, height: 660), rows: 4, camera: DiagramCamera(zoom: 1.25))
+        let columns = [true, false].map { DiagramColumn(map, input: $0, layout: layout) }
+        let ports = DiagramPort.sources(columns, layout: layout, active: nil)
+        let neutral = layout.outline(columns: columns, ports: ports, active: nil, border: .neutral)
+        #expect(layout.outline(columns: columns, ports: ports, active: nil).isEmpty)
+        #expect(layout.outline(columns: columns, ports: ports, active: nil, border: .reflection).isEmpty)
+        #expect(neutral.contains(CGPoint(x: layout.center.x, y: layout.center.y - 38 * layout.zoom)))
+        for column in columns {
+            for index in column.indices {
+                let point = layout.position(index, rows: column.rows, input: column.input)
+                #expect(neutral.contains(CGPoint(x: point.x, y: point.y - 31 * layout.zoom)))
+            }
+        }
+        for port in ports { #expect(!neutral.contains(port.point)) }
+    }
+
+    @Test(arguments: [1, 2] as [CGFloat])
+    func glassAndRingStayConcentricAtFractionalPositions(displayScale: CGFloat) async throws {
+        let row = TunnelRow(id: "sample", named: NamedTunnel(id: "sample", name: "Test"))
+        let map = await ResourceMap.tunnel(row, api: nil, fixture: true)
+        for zoom: CGFloat in [1, 1.25, 2.35, 3] {
+            let camera = DiagramCamera(zoom: zoom, pan: CGSize(width: 0.41, height: 0.73))
+            let layout = DiagramLayout(size: CGSize(width: 961, height: 660), rows: 4, camera: camera)
+            let columns = [true, false].map { DiagramColumn(map, input: $0, layout: layout) }
+            let ports = DiagramPort.sources(columns, layout: layout, active: nil, displayScale: displayScale)
+            let port = try #require(ports.first { $0.id == .center(.maxXEdge) })
+            let weight = DiagramStroke.weight(at: zoom)
+            let radius = port.glassDiameter(weight: weight, displayScale: displayScale) / 2
+            #expect(radius > 0 && radius < port.diameter / 2 - weight)
+            for value in [port.point.x, port.point.y, radius] {
+                #expect((value * displayScale).rounded() == value * displayScale)
+            }
+            let ring = port.ring(weight: weight)
+            for degree in stride(from: 0, to: 360, by: 15) {
+                let angle = CGFloat(degree) * .pi / 180
+                func inside(_ distance: CGFloat) -> Bool {
+                    let point = CGPoint(x: port.point.x + cos(angle) * distance, y: port.point.y + sin(angle) * distance)
+                    return ring.contains(point, eoFill: true)
+                }
+                #expect(!inside(radius))
+                #expect(inside((port.diameter - weight) / 2))
+                #expect(!inside(port.diameter / 2 + 0.1))
+            }
+        }
+    }
+
     @Test func glassPortsStraddleCardEdgesAndShareOneOriginPerSide() async throws {
         let map = await ResourceMap.tunnel(TunnelRow(id: "sample", named: NamedTunnel(id: "sample", name: "Test")), api: nil, fixture: true)
         var layout = DiagramLayout(size: CGSize(width: 920, height: 650), rows: 4, camera: DiagramCamera(zoom: 1.25))
@@ -200,10 +249,10 @@ struct ResourceMapTests {
         #expect(initial.count == map.inputs.count + 1)
         let shared = try #require(initial.first { $0.id == .center(.maxXEdge) })
         #expect(shared.highlighted)
-        #expect(shared.point.x == layout.center.x + layout.card * layout.zoom / 2)
+        #expect(abs(shared.point.x - (layout.center.x + layout.card * layout.zoom / 2)) <= 0.25)
         let input = try #require(initial.first { $0.id == .input(1) })
         #expect(input.highlighted)
-        #expect(input.point.x == layout.position(1, rows: 4, input: true).x + layout.card * layout.zoom / 2)
+        #expect(abs(input.point.x - (layout.position(1, rows: 4, input: true).x + layout.card * layout.zoom / 2)) <= 0.25)
         layout.move(.branch(input: false, index: 1), by: CGSize(width: -layout.column, height: -200))
         let moved = ports()
         #expect(moved.count == map.inputs.count + 2)
@@ -224,15 +273,15 @@ struct ResourceMapTests {
         let outline = layout.outline(columns: columns, ports: ports, active: active)
         let input = try #require(ports.first { $0.id == .input(0) })
         let top = try #require(ports.first { $0.id == .center(.minYEdge) })
-        let reflection = layout.outline(columns: columns, ports: ports, active: active, reflection: true)
+        let reflection = layout.outline(columns: columns, ports: ports, active: active, border: .reflection)
         for port in [input, top] {
             #expect(!outline.contains(port.point))
             #expect(!reflection.contains(port.point))
         }
         let half = DiagramStroke.weight(at: scale) / 2
         for side: CGFloat in [-1, 1] {
-            let x = input.point.x + side * half
-            let y = top.point.y + side * half
+            let x = columns[0].route(0, in: layout).source.x + side * half
+            let y = columns[1].route(0, in: layout).source.y + side * half
             #expect(outline.contains(CGPoint(x: x - side * 0.1, y: input.bounds.maxY + 1)))
             #expect(!outline.contains(CGPoint(x: x + side * 0.1, y: input.bounds.maxY + 1)))
             #expect(outline.contains(CGPoint(x: top.bounds.maxX + 1, y: y - side * 0.1)))

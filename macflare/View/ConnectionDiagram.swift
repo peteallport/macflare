@@ -12,6 +12,7 @@ struct ConnectionDiagram: View {
     let map: ResourceMap
     var focus: ((Resource.ID) -> Void)?
     @Environment(\.accessibilityReduceTransparency) private var opaque
+    @Environment(\.displayScale) private var displayScale
     @State private var selected: MapEndpoint?
     @State private var hovered: MapEndpoint?
     @State private var camera: DiagramCamera?
@@ -25,7 +26,7 @@ struct ConnectionDiagram: View {
     }
 
     @GestureState private var pinch: MagnifyGesture.Value?
-    private var active: MapEndpoint? { selected ?? hovered }
+    private var active: MapEndpoint? { hovered ?? selected }
 
     var body: some View {
         GeometryReader { proxy in
@@ -146,7 +147,7 @@ struct ConnectionDiagram: View {
     }
 
     private func drawing(_ layout: DiagramLayout, columns: [DiagramColumn], base: DiagramLayout) -> some View {
-        let wires = DiagramWires(layout: layout, columns: columns, active: active)
+        let wires = DiagramWires(layout: layout, columns: columns, active: active == map.center ? nil : active, displayScale: displayScale)
         let ports = wires.ports
         return ZStack {
             DiagramGrid(layout: layout, portBounds: wires.portBounds)
@@ -163,25 +164,30 @@ struct ConnectionDiagram: View {
                                 .position(layout.position(index, rows: column.rows, input: column.input))
                         }
                     }
-                    layout.outline(columns: columns, ports: ports, active: active, reflection: true)
-                        .fill(DiagramStroke.selection).allowsHitTesting(false)
-                }.diagramGroup()
+                    accent(layout, columns: columns, ports: ports, border: .reflection)
+                }
+                .diagramGroup()
+                // The native card edge must not show through the transparent lens.
+                .mask {
+                    Path(CGRect(origin: .zero, size: layout.viewport)).subtracting(wires.portBounds).fill(.white)
+                }
             }
             wires
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
             if !layout.overview {
-                if active != nil {
-                    layout.outline(columns: columns, ports: ports, active: active)
-                        .fill(DiagramStroke.selection).allowsHitTesting(false)
-                }
+                layout.outline(columns: columns, ports: ports, active: nil, border: .neutral)
+                    .fill(DiagramStroke.cardBorder).allowsHitTesting(false)
+                accent(layout, columns: columns, ports: ports, border: .accent)
                 // Keep native glass above the stroke, with its own unclipped circular edge.
                 ZStack {
                     ForEach(ports) { port in
-                        let diameter = port.glassDiameter(weight: DiagramStroke.weight(at: layout.zoom))
-                        Color.clear.frame(width: diameter, height: diameter)
-                            .portSurface(opaque: opaque)
-                            .position(port.point)
+                        let diameter = port.glassDiameter(weight: DiagramStroke.weight(at: layout.zoom), displayScale: displayScale)
+                        if diameter > 0 {
+                            Color.clear.frame(width: diameter, height: diameter)
+                                .portSurface(opaque: opaque)
+                                .position(port.point)
+                        }
                     }
                 }
                 .diagramGroup()
@@ -194,6 +200,18 @@ struct ConnectionDiagram: View {
                     .allowsHitTesting(false)
             }
         }
+    }
+
+    private func accent(_ layout: DiagramLayout, columns: [DiagramColumn], ports: [DiagramPort], border: DiagramLayout.Border) -> some View {
+        ZStack {
+            if let active {
+                layout.outline(columns: columns, ports: ports, active: active, border: border)
+                    .fill(DiagramStroke.selection).id(active).transition(.opacity)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .allowsHitTesting(false)
+        .animation(DiagramStroke.transition, value: active)
     }
 
     private func interaction(_ node: DiagramNode?, base: DiagramLayout, click: @escaping () -> Void) -> some Gesture {
@@ -210,7 +228,7 @@ struct ConnectionDiagram: View {
 
     private func card(_ item: MapEndpoint, id: DiagramNode, layout: DiagramLayout, base: DiagramLayout) -> some View {
         let center = id == .center
-        let highlighted = center || item.linked(to: active)
+        let highlighted = center ? active != nil : item.linked(to: active)
         let zoom = layout.zoom
         let shape = layout.cardShape
         let size = layout.cardSize(center: center)
@@ -221,6 +239,7 @@ struct ConnectionDiagram: View {
             Image(systemName: item.symbol)
                 .font(.system(size: (center ? 19 : 15) * zoom, weight: .medium))
                 .foregroundStyle(highlighted ? Color.accentColor : Color.secondary)
+                .animation(DiagramStroke.transition, value: highlighted)
                 .frame(width: 22 * zoom)
             VStack(alignment: .leading, spacing: 3 * zoom) {
                 Text(item.title)
@@ -235,6 +254,7 @@ struct ConnectionDiagram: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(.horizontal, 11 * zoom).frame(width: size.width, height: size.height)
+        .modifier(DiagramCardMotion(size: size, shape: shape, enabled: !opaque && drag == nil && pinch == nil))
         .diagramSurface(shape, opaque: opaque)
         .contentShape(shape)
         .gesture(interaction(id, base: base, click: choose))
@@ -243,7 +263,7 @@ struct ConnectionDiagram: View {
         .focusEffectDisabled(selected == item)
         .onKeyPress(.return) { choose(); return .handled }
         .onHover { inside in
-            if inside, !center { hovered = item }
+            if inside { hovered = item }
             else if hovered == item { hovered = nil }
         }
         .onDisappear { if hovered == item { hovered = nil } }
@@ -253,6 +273,38 @@ struct ConnectionDiagram: View {
         .accessibilityAddTraits(selected == item ? [.isButton, .isSelected] : .isButton)
         .accessibilityAction { choose() }
         .zIndex(drag?.node == id ? 1 : 0)
+    }
+}
+
+/// Tilt the face while the card frame, hit target, and connector anchors stay fixed.
+private struct DiagramCardMotion: ViewModifier {
+    let size: CGSize
+    let shape: RoundedRectangle
+    let enabled: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var pointer: UnitPoint?
+
+    func body(content: Content) -> some View {
+        let location = enabled && !reduceMotion ? pointer : nil
+        let light = location ?? .center
+        let x = (light.x - 0.5) * 2
+        let y = (light.y - 0.5) * 2
+        return content
+            .rotation3DEffect(.degrees(-2.5 * y), axis: (1, 0, 0), perspective: 0.45)
+            .rotation3DEffect(.degrees(2.5 * x), axis: (0, 1, 0), perspective: 0.45)
+            .offset(x: x * size.width * 0.009, y: y * size.height * 0.018)
+            .overlay {
+                shape.fill(RadialGradient(colors: [.white.opacity(0.11), .clear], center: light,
+                                          startRadius: 0, endRadius: size.width * 0.56))
+                    .opacity(location == nil ? 0 : 1).allowsHitTesting(false)
+            }
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: location)
+            .contentShape(shape)
+            .onContinuousHover { phase in
+                if case let .active(point) = phase, enabled, !reduceMotion {
+                    pointer = UnitPoint(x: min(1, max(0, point.x / size.width)), y: min(1, max(0, point.y / size.height)))
+                } else { pointer = nil }
+            }
     }
 }
 

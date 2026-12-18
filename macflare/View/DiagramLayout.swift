@@ -84,8 +84,11 @@ struct DiagramLayout {
         return cards
     }
 
-    /// The glass samples only a narrow strip under the solid selection stroke.
-    func outline(columns: [DiagramColumn], ports: [DiagramPort], active: MapEndpoint?, reflection: Bool = false) -> Path {
+    enum Border { case neutral, accent, reflection }
+
+    func outline(columns: [DiagramColumn], ports: [DiagramPort], active: MapEndpoint?, border: Border = .accent) -> Path {
+        guard border == .neutral || active != nil else { return Path() }
+        let reflection = border == .reflection
         var path = Path()
         let weight = DiagramStroke.weight(at: zoom)
         func addCard(at point: CGPoint, center: Bool) {
@@ -96,13 +99,13 @@ struct DiagramLayout {
         }
         addCard(at: center, center: true)
         for column in columns {
-            for index in column.indices where column.items[index].linked(to: active) {
+            for index in column.indices where border == .neutral || column.items[index].linked(to: active) {
                 addCard(at: position(index, rows: column.rows, input: column.input), center: false)
             }
         }
         var cutouts = Path()
         for port in ports {
-            cutouts.addEllipse(in: port.highlighted ? port.ringBounds(weight: weight) : port.bounds)
+            cutouts.addEllipse(in: border != .neutral && port.highlighted ? port.ringBounds(weight: weight) : port.bounds)
         }
         return path.subtracting(cutouts)
     }

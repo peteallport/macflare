@@ -8,7 +8,7 @@
 import Foundation
 
 /// One hop from the focused resource. A pair joins one ingress rule to its own origin.
-struct MapEndpoint: Equatable, Sendable {
+struct MapEndpoint: Hashable, Sendable {
     let title: String
     let detail: String
     let symbol: String
