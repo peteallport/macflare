@@ -15,6 +15,7 @@ struct ConnectionDiagram: View {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.displayScale) private var displayScale
+    @Environment(\.colorScheme) private var colorScheme
     @State private var order = DiagramOrder()
     @State private var hovered: MapEndpoint?
     @State private var camera: DiagramCamera?
@@ -53,7 +54,7 @@ struct ConnectionDiagram: View {
             let layout = preview(base)
             DiagramViewport(camera: layout.camera) { frame in
                 var current = layout
-                current.camera = frame
+                current.applyAnimationFrame(frame)
                 let columns = [true, false].map { DiagramColumn(map, input: $0, layout: current) }
                 return drawing(current, columns: columns, base: base)
             }
@@ -264,7 +265,7 @@ struct ConnectionDiagram: View {
                     // Let the native glass refract the selection color across the card.
                     if !opaque {
                         accent(layout, columns: columns, ports: ports, border: .backdrop, stack: stack)
-                            .opacity(0.07)
+                            .opacity(colorScheme == .light ? 0.11 : 0.07)
                     }
                 }
                 // The native card edge must not show through the transparent lens.
@@ -339,32 +340,35 @@ struct ConnectionDiagram: View {
         let inset = layout.glassInset
         let shape = layout.glassShape
         let size = entry.frame.insetBy(dx: inset, dy: inset).size
-        let showsDetail = zoom >= 0.65
-        let shortDetail = item.detail.components(separatedBy: " · ").first ?? item.detail
         let detail = center && map.status?.isEmpty == false ? item.detail + " · " + (map.status ?? "") : item.detail
         func choose() { order.selected = center || selected == item ? nil : item }
-        return HStack(spacing: 8 * zoom) {
+        // Use one high-resolution layout so glyphs stay sharp at 300% and never
+        // change their metrics or line breaks between adjacent zoom frames.
+        let labelScale = DiagramCamera.maximumZoom
+        return HStack(spacing: 8 * labelScale) {
             Image(systemName: item.symbol)
                 .resizable().scaledToFit().fontWeight(.medium)
-                .frame(width: 27 * zoom, height: 27 * zoom)
-                .foregroundStyle(highlighted ? Color.accentColor : Color.secondary)
+                .frame(width: 27 * labelScale, height: 27 * labelScale)
+                .foregroundStyle(highlighted ? Color.accentColor : Color.primary.opacity(0.6))
                 .animation(DiagramStroke.transition, value: highlighted)
-            VStack(alignment: .leading, spacing: 3 * zoom) {
+            VStack(alignment: .leading, spacing: 3 * labelScale) {
                 Text(item.title)
-                    .font(.system(size: 13 * zoom, weight: .semibold))
-                    .foregroundStyle(.primary).lineLimit(showsDetail ? 1 : 2).truncationMode(.middle).minimumScaleFactor(0.85)
-                if showsDetail {
-                    Text(zoom >= 1 ? detail : shortDetail)
-                        .font(.system(size: 11 * zoom)).foregroundStyle(.secondary)
-                        .lineLimit(1).truncationMode(.middle).minimumScaleFactor(0.85)
-                }
+                    .font(.system(size: 14 * labelScale, weight: .semibold))
+                    .foregroundStyle(.primary)
+                Text(detail)
+                    .font(.system(size: 11 * labelScale))
+                    .foregroundStyle(.primary.opacity(0.68))
             }
+            .lineLimit(1).truncationMode(.middle).minimumScaleFactor(0.85)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(.horizontal, 11 * zoom - inset).frame(width: size.width, height: size.height)
-        .modifier(DiagramCardMotion(size: size, shape: shape, enabled: !opaque && drag == nil && pinch == nil))
-        // Each card needs its own glass edge, including where two cards overlap.
-        .diagramSurface(shape, opaque: opaque, clear: true)
+        .padding(.horizontal, 11 * labelScale)
+        .frame(width: layout.card * labelScale, height: DiagramLayout.cardHeight * labelScale)
+        .scaleEffect(zoom / labelScale)
+        .frame(width: size.width, height: size.height)
+        .modifier(DiagramCardMotion(size: size, shape: shape, enabled: !opaque && drag == nil && pinch == nil && wheelZoom == nil))
+        // Size native glass at the final resolution, independently of label rendering.
+        .background { Color.clear.diagramSurface(shape, opaque: opaque, clear: true) }
         .padding(inset)
         // Let the front glass sample the rear card, except along the exposed rim.
         .uncovered(in: entry.frame, by: cover.map { opaque ? $0 : layout.rimMask(around: $0) })

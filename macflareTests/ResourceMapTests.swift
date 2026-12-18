@@ -203,6 +203,39 @@ struct ResourceMapTests {
         #expect(small.gridSpacing == 25)
     }
 
+    @Test func interruptedZoomKeepsAnimationFramesInsideElasticLimits() {
+        let layout = DiagramLayout(size: CGSize(width: 880, height: 480), rows: 4, camera: .actualSize)
+        let lower = layout.minimum * (1 - DiagramCamera.stretch)
+        let upper = DiagramCamera.maximumZoom * (1 + DiagramCamera.stretch)
+        for scale: CGFloat in [-0.25, 0, 0.3, 1.74, 4, 5] {
+            var frame = layout
+            frame.applyAnimationFrame(DiagramCamera(zoom: scale))
+            #expect(frame.zoom == min(upper, max(lower, scale)))
+            #expect(frame.visible(count: 3, rows: 4).contains(1))
+        }
+        var frame = layout
+        frame.applyAnimationFrame(DiagramCamera(zoom: .nan))
+        frame.applyAnimationFrame(DiagramCamera(zoom: 2, pan: CGSize(width: CGFloat.infinity, height: 0)))
+        #expect(frame.camera == layout.camera)
+        let fitted = DiagramCamera(zoom: 0.01)
+        frame.camera = fitted
+        frame.applyAnimationFrame(fitted)
+        #expect(frame.camera == fitted)
+    }
+
+    @Test func visibleRowsAreBoundedForInvalidScalesAndDistantColumns() {
+        var layout = DiagramLayout(size: CGSize(width: 880, height: 480), rows: 4, camera: .actualSize)
+        for scale: CGFloat in [-0.25, 0, .nan, .infinity] {
+            layout.camera.zoom = scale
+            #expect(layout.visible(count: 3, rows: 4).isEmpty)
+        }
+        layout.camera = .actualSize
+        layout.camera.pan.height = .greatestFiniteMagnitude
+        #expect(layout.visible(count: 3, rows: 4) == 0 ..< 0)
+        layout.camera.pan.height = -.greatestFiniteMagnitude
+        #expect(layout.visible(count: 3, rows: 4) == 3 ..< 3)
+    }
+
     @Test func draggingRespectsZoomAndKeepsTheGridFixed() {
         let size = CGSize(width: 920, height: 600)
         var layout = DiagramLayout(size: size, rows: 3, camera: DiagramCamera(zoom: 2))

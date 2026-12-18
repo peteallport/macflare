@@ -13,6 +13,7 @@ struct DiagramCamera: Equatable {
     static let actualSize = DiagramCamera(zoom: 1.25)
     static let maximumZoom = actualSize.zoom * 3
     static let zoomStep = actualSize.zoom / 4
+    static let stretch: CGFloat = 0.14
 
     enum Stop { case lower, nearest, higher }
 
@@ -48,7 +49,7 @@ struct DiagramCamera: Equatable {
         if elastic, value != next {
             // Match the gesture at the limit, then progressively resist up to 14% extra travel.
             let excess = value - next
-            let range = next * 0.14
+            let range = next * Self.stretch
             let travel = range - range / (1 + abs(excess) / range)
             next += excess < 0 ? -travel : travel
         }
@@ -261,13 +262,28 @@ struct DiagramLayout {
         }
     }
 
+    /// Interrupted springs can overshoot even when both endpoints are valid.
+    /// Keep the elastic range and allow Fit to View to include distant, moved cards.
+    mutating func applyAnimationFrame(_ frame: DiagramCamera) {
+        guard frame.zoom.isFinite, frame.pan.width.isFinite, frame.pan.height.isFinite else { return }
+        let lower = min(minimum, zoom) * (1 - DiagramCamera.stretch)
+        let upper = DiagramCamera.maximumZoom * (1 + DiagramCamera.stretch)
+        camera = DiagramCamera(zoom: min(upper, max(lower, frame.zoom)), pan: frame.pan)
+    }
+
     /// Only instantiate cards near the viewport, even for zones with thousands of records.
     func visible(count: Int, rows: Int) -> Range<Int> {
-        let first = gridOrigin.y - CGFloat(rows - 1) / 2 * Self.pitch * zoom
         let step = Self.pitch * zoom
-        let start = Int(floor(-first / step))
-        let end = Int(ceil((viewport.height - first) / step)) + 1
-        return min(count, max(0, start)) ..< max(0, min(count, end))
+        guard count > 0, step.isFinite, step > 0, viewport.height > 0 else { return 0 ..< 0 }
+        let first = gridOrigin.y - CGFloat(rows - 1) / 2 * step
+        // Clamp before integer conversion, even for a column far outside the viewport.
+        func bound(_ index: CGFloat) -> Int {
+            guard index > 0 else { return 0 }
+            return index < CGFloat(count) ? Int(index) : count
+        }
+        let start = bound(floor(-first / step))
+        let end = bound(ceil((viewport.height - first) / step) + 1)
+        return start ..< max(start, end)
     }
 
     func fitted(to columns: [DiagramColumn]) -> DiagramCamera {

@@ -103,6 +103,7 @@ struct DiagramGrid: View {
 }
 
 struct DiagramWires: View {
+    @Environment(\.colorScheme) private var colorScheme
     let layout: DiagramLayout
     let columns: [DiagramColumn]
     let active: MapEndpoint?
@@ -143,7 +144,7 @@ struct DiagramWires: View {
             // Fade the complete layer once, including shared stems and ring joins.
             layer(highlight: false)
                 .compositingGroup()
-                .opacity(active == nil ? 1 : 0.32)
+                .opacity(active == nil ? 1 : (colorScheme == .light ? 0.54 : 0.4))
             if let active {
                 layer(highlight: true).id(active).transition(.opacity)
             }
