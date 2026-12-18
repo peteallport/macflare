@@ -163,6 +163,32 @@ struct ResourceMapTests {
         }
     }
 
+    @Test func dimmedRingAndWireHaveUniformOpacity() async throws {
+        let row = TunnelRow(id: "sample", named: NamedTunnel(id: "sample", name: "Test"))
+        let map = await ResourceMap.tunnel(row, api: nil, fixture: true)
+        let size = CGSize(width: 1080, height: 660)
+        // Bring the second source ring into view at maximum zoom.
+        let camera = DiagramCamera(zoom: 3, pan: CGSize(width: 348, height: 129))
+        let layout = DiagramLayout(size: size, rows: 4, camera: camera)
+        let columns = [true, false].map { DiagramColumn(map, input: $0, layout: layout) }
+        let wires = DiagramWires(layout: layout, columns: columns, active: map.inputs[0])
+        let port = try #require(wires.ports.first { $0.id == .input(1) })
+        let weight = DiagramStroke.weight(at: layout.zoom)
+        let ring = port.ringBounds(weight: weight)
+        #expect(abs(ring.width - weight - port.glassDiameter(weight: weight)) < 0.001)
+
+        let renderer = ImageRenderer(content: wires.frame(width: size.width, height: size.height))
+        let bitmap = NSBitmapImageRep(cgImage: try #require(renderer.cgImage))
+        func alpha(_ x: CGFloat) throws -> CGFloat {
+            try #require(bitmap.colorAt(x: Int(x), y: Int(port.point.y))).alphaComponent
+        }
+        let wire = try alpha(port.bounds.maxX + weight)
+        #expect(wire > 0 && wire < 1)
+        #expect(try alpha(port.bounds.maxX - 1) == wire)
+        #expect(try alpha(ring.minX) == wire)
+        #expect(try alpha(port.point.x) == 0)
+    }
+
     @Test func glassPortsStraddleCardEdgesAndShareOneOriginPerSide() async throws {
         let map = await ResourceMap.tunnel(TunnelRow(id: "sample", named: NamedTunnel(id: "sample", name: "Test")), api: nil, fixture: true)
         var layout = DiagramLayout(size: CGSize(width: 920, height: 650), rows: 4, camera: DiagramCamera(zoom: 1.25))

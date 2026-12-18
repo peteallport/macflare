@@ -146,13 +146,14 @@ struct ConnectionDiagram: View {
     }
 
     private func drawing(_ layout: DiagramLayout, columns: [DiagramColumn], base: DiagramLayout) -> some View {
-        ZStack {
-            DiagramWires(layout: layout, columns: columns, active: active)
+        let wires = DiagramWires(layout: layout, columns: columns, active: active)
+        let ports = wires.ports
+        return ZStack {
+            DiagramGrid(layout: layout, portBounds: wires.portBounds)
                 .contentShape(Rectangle())
                 .gesture(interaction(nil, base: base) { selected = nil })
                 .contextMenu { Button("Reset Layout", action: resetLayout) }
             if !layout.overview {
-                let ports = DiagramPort.sources(columns, layout: layout, active: active)
                 ZStack {
                     card(map.center, id: .center, layout: layout, base: base)
                         .position(layout.center)
@@ -165,31 +166,25 @@ struct ConnectionDiagram: View {
                     layout.outline(columns: columns, ports: ports, active: active, reflection: true)
                         .fill(DiagramStroke.selection).allowsHitTesting(false)
                 }.diagramGroup()
-                // Keep the clear ports above the cards, in a separate glass container
-                // so the two shapes never merge. Pointer events pass through to the map.
+            }
+            wires
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+            if !layout.overview {
+                if active != nil {
+                    layout.outline(columns: columns, ports: ports, active: active)
+                        .fill(DiagramStroke.selection).allowsHitTesting(false)
+                }
+                // Keep native glass above the stroke, with its own unclipped circular edge.
                 ZStack {
                     ForEach(ports) { port in
-                        let stroke = DiagramStroke(scale: layout.zoom, highlighted: port.highlighted, dimmed: active != nil)
-                        // The glass ends at the inner edge of the outline. Only the outline touches the wire.
-                        Circle().fill(.clear)
+                        let diameter = port.glassDiameter(weight: DiagramStroke.weight(at: layout.zoom))
+                        Color.clear.frame(width: diameter, height: diameter)
                             .portSurface(opaque: opaque)
-                            .frame(width: port.diameter - 2 * stroke.weight, height: port.diameter - 2 * stroke.weight)
-                            .clipShape(Circle())
                             .position(port.point)
                     }
                 }
                 .diagramGroup()
-                .overlay {
-                    if active != nil {
-                        layout.outline(columns: columns, ports: ports, active: active).fill(DiagramStroke.selection)
-                    }
-                    ForEach(ports) { port in
-                        let stroke = DiagramStroke(scale: layout.zoom, highlighted: port.highlighted, dimmed: active != nil)
-                        Circle().strokeBorder(stroke.color, lineWidth: stroke.weight)
-                            .frame(width: port.diameter, height: port.diameter)
-                            .position(port.point)
-                    }
-                }
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
             }

@@ -68,10 +68,9 @@ struct DiagramStroke {
     static func weight(at scale: CGFloat) -> CGFloat { max(0.8, 2.2 * scale) }
 }
 
-struct DiagramWires: View {
+struct DiagramGrid: View {
     let layout: DiagramLayout
-    let columns: [DiagramColumn]
-    let active: MapEndpoint?
+    let portBounds: Path
 
     var body: some View {
         Canvas { context, size in
@@ -86,15 +85,41 @@ struct DiagramWires: View {
                         dots.addEllipse(in: CGRect(x: x - radius, y: y - radius, width: radius * 2, height: radius * 2))
                     }
                 }
+                context.clip(to: portBounds, options: .inverse)
                 context.fill(dots, with: .color(.primary.opacity(min(0.2, (spacing - 5) / 50))))
             }
+        }
+    }
+}
+
+struct DiagramWires: View {
+    let layout: DiagramLayout
+    let columns: [DiagramColumn]
+    let active: MapEndpoint?
+    let ports: [DiagramPort]
+    let portBounds: Path
+
+    init(layout: DiagramLayout, columns: [DiagramColumn], active: MapEndpoint?) {
+        self.layout = layout
+        self.columns = columns
+        self.active = active
+        ports = layout.overview ? [] : DiagramPort.sources(columns, layout: layout, active: active)
+        var bounds = Path()
+        for port in ports { bounds.addEllipse(in: port.bounds) }
+        portBounds = bounds
+    }
+
+    var body: some View {
+        Canvas { context, _ in
             if layout.overview {
                 drawThumbnail(at: layout.center, color: .accentColor, in: &context)
+            } else {
+                // Wires pass behind cards, except where a source ring straddles the edge.
+                let cards = layout.cardMask(columns: columns)
+                context.clip(to: cards.subtracting(portBounds), options: .inverse)
             }
-            for column in columns where !column.items.isEmpty {
-                draw(column, in: &context, highlight: false)
-                if active != nil { draw(column, in: &context, highlight: true) }
-            }
+            draw(in: &context, highlight: false)
+            if active != nil { draw(in: &context, highlight: true) }
         }
     }
 
@@ -106,15 +131,21 @@ struct DiagramWires: View {
         context.fill(Path(roundedRect: rect, cornerRadius: height / 5), with: .color(color))
     }
 
-    private func draw(_ column: DiagramColumn, in context: inout GraphicsContext, highlight: Bool) {
+    private func draw(in context: inout GraphicsContext, highlight: Bool) {
         let stroke = DiagramStroke(scale: layout.zoom, highlighted: highlight, dimmed: active != nil)
         var line = Path()
-        for index in column.wireIndices where column.items[index].linked(to: active) == highlight {
-            if layout.overview {
-                let point = layout.position(index, rows: column.rows, input: column.input)
-                drawThumbnail(at: point, color: highlight ? .accentColor : .secondary, in: &context)
+        for column in columns {
+            for index in column.wireIndices where column.items[index].linked(to: active) == highlight {
+                if layout.overview {
+                    let point = layout.position(index, rows: column.rows, input: column.input)
+                    drawThumbnail(at: point, color: highlight ? .accentColor : .secondary, in: &context)
+                }
+                column.route(index, in: layout).append(to: &line)
             }
-            column.route(index, in: layout).append(to: &line)
+        }
+        // Applying the color once to the whole path prevents translucent joins from stacking.
+        for port in ports where port.highlighted == highlight {
+            line.addEllipse(in: port.ringBounds(weight: stroke.weight))
         }
         // A round cap would extend half a stroke into the port.
         context.stroke(line, with: .color(stroke.color),
@@ -135,6 +166,14 @@ struct DiagramPort: Identifiable {
 
     var bounds: CGRect {
         CGRect(x: point.x - diameter / 2, y: point.y - diameter / 2, width: diameter, height: diameter)
+    }
+
+    func ringBounds(weight: CGFloat) -> CGRect {
+        bounds.insetBy(dx: weight / 2, dy: weight / 2)
+    }
+
+    func glassDiameter(weight: CGFloat) -> CGFloat {
+        diameter - 2 * weight
     }
 
     static func sources(_ columns: [DiagramColumn], layout: DiagramLayout, active: MapEndpoint?) -> [Self] {

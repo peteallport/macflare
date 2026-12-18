@@ -68,13 +68,28 @@ struct DiagramLayout {
         CGSize(width: card * zoom, height: (center ? 76 : 62) * zoom)
     }
 
+    private func cardRect(at point: CGPoint, center: Bool) -> CGRect {
+        let size = cardSize(center: center)
+        return CGRect(x: point.x - size.width / 2, y: point.y - size.height / 2, width: size.width, height: size.height)
+    }
+
+    func cardMask(columns: [DiagramColumn]) -> Path {
+        var cards = cardShape.path(in: cardRect(at: center, center: true))
+        for column in columns {
+            for index in column.indices {
+                let point = position(index, rows: column.rows, input: column.input)
+                cards.addPath(cardShape.path(in: cardRect(at: point, center: false)))
+            }
+        }
+        return cards
+    }
+
     /// The glass samples only a narrow strip under the solid selection stroke.
     func outline(columns: [DiagramColumn], ports: [DiagramPort], active: MapEndpoint?, reflection: Bool = false) -> Path {
         var path = Path()
         let weight = DiagramStroke.weight(at: zoom)
         func addCard(at point: CGPoint, center: Bool) {
-            let size = cardSize(center: center)
-            let rect = CGRect(x: point.x - size.width / 2, y: point.y - size.height / 2, width: size.width, height: size.height)
+            let rect = cardRect(at: point, center: center)
             let strip = min(center ? 1.5 : 2, weight / 2)
             let edge = cardShape.inset(by: reflection ? strip / 2 : 0).path(in: rect)
             path.addPath(edge.strokedPath(StrokeStyle(lineWidth: reflection ? strip : weight)))
@@ -87,8 +102,7 @@ struct DiagramLayout {
         }
         var cutouts = Path()
         for port in ports {
-            let inset = port.highlighted ? weight / 2 : 0
-            cutouts.addEllipse(in: port.bounds.insetBy(dx: inset, dy: inset))
+            cutouts.addEllipse(in: port.highlighted ? port.ringBounds(weight: weight) : port.bounds)
         }
         return path.subtracting(cutouts)
     }
