@@ -39,7 +39,7 @@ struct ConnectionDiagram: View {
                 .clipped()
                 .contentShape(Rectangle())
                 .overlay {
-                    DiagramWheel { delta, point, command in
+                    DiagramWheel(dragging: drag != nil) { delta, point, command in
                         var next = camera ?? base.camera
                         if command {
                             next.scale(to: next.zoom * exp(delta.height / 300),
@@ -50,6 +50,7 @@ struct ConnectionDiagram: View {
                         camera = next
                     }
                 }
+                .diagramPointer(dragging: drag != nil)
                 .simultaneousGesture(MagnifyGesture()
                     .updating($pinch) { value, state, _ in state = value }
                     .onEnded { camera = magnified(base, $0) })
@@ -161,6 +162,21 @@ struct ConnectionDiagram: View {
                         }
                     }
                 }.diagramGroup()
+                // Keep the clear ports above the cards, in a separate glass container
+                // so the two shapes never merge. Pointer events pass through to the map.
+                ZStack {
+                    ForEach(DiagramPort.sources(columns, layout: layout, active: active)) { port in
+                        let color = port.highlighted ? Color.accentColor : Color.primary.opacity(active == nil ? 0.5 : 0.16)
+                        let weight = max(0.8, (port.highlighted ? 2.2 : 1.55) * layout.zoom)
+                        Circle().stroke(color, lineWidth: weight)
+                            .frame(width: port.diameter, height: port.diameter)
+                            .portSurface(opaque: opaque)
+                            .position(port.point)
+                    }
+                }
+                .diagramGroup()
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
             }
             if map.inputs.isEmpty && map.outputs.isEmpty {
                 Text(map.unavailable.isEmpty ? "No Known Connections" : "Connection Details Unavailable")
@@ -232,6 +248,24 @@ struct ConnectionDiagram: View {
 }
 
 private extension View {
+    @ViewBuilder func diagramPointer(dragging: Bool) -> some View {
+        if #available(macOS 15, *) {
+            pointerStyle(dragging ? .grabActive : .grabIdle)
+        } else {
+            self
+        }
+    }
+
+    @ViewBuilder func portSurface(opaque: Bool) -> some View {
+        #if compiler(>=6.2)
+        if #available(macOS 26, *), !opaque {
+            glassEffect(.clear, in: Circle())
+        } else { background(Color(nsColor: .controlBackgroundColor), in: Circle()) }
+        #else
+        background(Color(nsColor: .controlBackgroundColor), in: Circle())
+        #endif
+    }
+
     @ViewBuilder func diagramGroup() -> some View {
         #if compiler(>=6.2)
         if #available(macOS 26, *) {

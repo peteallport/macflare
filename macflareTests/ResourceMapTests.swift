@@ -138,12 +138,35 @@ struct ResourceMapTests {
         let branch = CGPoint(x: 700, y: 210)
         let route = DiagramRoute(branch: branch, center: center, input: true, card: 200, scale: 1)
         #expect(!route.vertical)
-        #expect(route.point(route.start.x, route.start.y) == CGPoint(x: 596, y: 210))
+        #expect(route.source == CGPoint(x: 600, y: 210))
         #expect(route.point(route.end.x, route.end.y) == CGPoint(x: 505, y: 300))
         let above = DiagramRoute(branch: CGPoint(x: 400, y: 100), center: center, input: false, card: 200, scale: 1)
         #expect(above.vertical)
-        #expect(above.point(above.start.x, above.start.y) == CGPoint(x: 400, y: 258))
+        #expect(above.source == CGPoint(x: 400, y: 262))
         #expect(above.point(above.end.x, above.end.y) == CGPoint(x: 400, y: 136))
+    }
+
+    @Test func glassPortsStraddleCardEdgesAndShareOneOriginPerSide() async throws {
+        let map = await ResourceMap.tunnel(TunnelRow(id: "sample", named: NamedTunnel(id: "sample", name: "Test")), api: nil, fixture: true)
+        var layout = DiagramLayout(size: CGSize(width: 920, height: 650), rows: 4, camera: DiagramCamera(zoom: 1.25))
+        func ports() -> [DiagramPort] {
+            let columns = [true, false].map { DiagramColumn(map, input: $0, layout: layout) }
+            return DiagramPort.sources(columns, layout: layout, active: map.outputs[1])
+        }
+        let initial = ports()
+        #expect(initial.count == map.inputs.count + 1)
+        let shared = try #require(initial.first { $0.id == .center(.maxXEdge) })
+        #expect(shared.highlighted)
+        #expect(shared.point.x == layout.center.x + layout.card * layout.zoom / 2)
+        let input = try #require(initial.first { $0.id == .input(1) })
+        #expect(input.highlighted)
+        #expect(input.point.x == layout.position(1, rows: 4, input: true).x + layout.card * layout.zoom / 2)
+        layout.move(.branch(input: false, index: 1), by: CGSize(width: -layout.column, height: -200))
+        let moved = ports()
+        #expect(moved.count == map.inputs.count + 2)
+        let top = try #require(moved.first { $0.id == .center(.minYEdge) })
+        #expect(top.highlighted)
+        #expect(top.point == CGPoint(x: layout.center.x, y: layout.center.y - 38 * layout.zoom))
     }
 
     @Test func fitIncludesCardsMovedOutsideTheViewport() async {

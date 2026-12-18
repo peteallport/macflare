@@ -16,6 +16,23 @@ struct DiagramColumn {
 
     var indices: [Int] { Array(visible) + moved.filter { !visible.contains($0) } }
 
+    // Keep the shared spine continuous between distant rows while panning.
+    var wireIndices: [Int] {
+        var result = indices
+        if visible.lowerBound > 0, let first = items.indices.first(where: { !moved.contains($0) }), !visible.contains(first) {
+            result.append(first)
+        }
+        if visible.upperBound < items.count, let last = items.indices.last(where: { !moved.contains($0) }), !visible.contains(last) {
+            result.append(last)
+        }
+        return result
+    }
+
+    func route(_ index: Int, in layout: DiagramLayout) -> DiagramRoute {
+        let point = layout.position(index, rows: rows, input: input)
+        return DiagramRoute(branch: point, center: layout.center, input: input, card: layout.card, scale: layout.zoom)
+    }
+
     init(_ map: ResourceMap, input: Bool, layout: DiagramLayout) {
         self.input = input
         items = input ? map.inputs : map.outputs
@@ -79,36 +96,53 @@ struct DiagramWires: View {
         let scale = layout.zoom
         let color = highlight ? Color.accentColor : Color.primary
         var line = Path()
-        var ports = Path()
-        let center = layout.center
-        func branch(_ index: Int) {
-            let point = layout.position(index, rows: column.rows, input: column.input)
+        for index in column.wireIndices where !highlight || column.items[index].linked(to: active) {
             if layout.overview {
+                let point = layout.position(index, rows: column.rows, input: column.input)
                 drawThumbnail(at: point, color: highlight ? .accentColor : .secondary, in: &context)
             }
-            let route = DiagramRoute(branch: point, center: center, input: column.input, card: layout.card, scale: scale)
-            route.append(to: &line, ports: &ports)
+            column.route(index, in: layout).append(to: &line)
         }
-        for index in column.indices where !highlight || column.items[index].linked(to: active) {
-            branch(index)
-        }
-        // Keep the shared spine continuous between distant rows while panning.
-        if !highlight {
-            if column.visible.lowerBound > 0, let first = column.items.indices.first(where: { !column.moved.contains($0) }) {
-                branch(first)
-            }
-            if column.visible.upperBound < column.items.count, let last = column.items.indices.last(where: { !column.moved.contains($0) }) {
-                branch(last)
-            }
-        }
-        // Composite the entire bundle once. Shared segments and ports keep a uniform weight.
+        // Composite the entire bundle once. Shared segments keep a uniform weight.
         var bundle = context
         bundle.opacity = highlight ? 1 : (active == nil ? 0.5 : 0.16)
         bundle.drawLayer { layer in
             let weight = max(0.8, (highlight ? 2.2 : 1.55) * scale)
             layer.stroke(line, with: .color(color), style: StrokeStyle(lineWidth: weight, lineCap: .round, lineJoin: .round))
-            layer.stroke(ports, with: .color(color), lineWidth: weight)
         }
+    }
+}
+
+struct DiagramPort: Identifiable {
+    enum ID: Hashable {
+        case input(Int)
+        case center(CGRectEdge)
+    }
+
+    let id: ID
+    let point: CGPoint
+    let diameter: CGFloat
+    var highlighted: Bool
+
+    static func sources(_ columns: [DiagramColumn], layout: DiagramLayout, active: MapEndpoint?) -> [Self] {
+        // Preserve layer order while panning. Only the center can feed multiple routes.
+        var ports = [Self]()
+        var shared = [ID: Int]()
+        for column in columns {
+            for index in column.wireIndices {
+                let route = column.route(index, in: layout)
+                guard route.hasRoom else { continue }
+                let id: ID = column.input ? .input(index) : .center(route.sourceEdge)
+                let linked = column.items[index].linked(to: active)
+                if let existing = shared[id] {
+                    if linked { ports[existing].highlighted = true }
+                    continue
+                }
+                if !column.input { shared[id] = ports.count }
+                ports.append(Self(id: id, point: route.source, diameter: 2 * route.portRadius, highlighted: linked))
+            }
+        }
+        return ports
     }
 }
 
@@ -131,7 +165,7 @@ struct DiagramRoute {
         self.vertical = vertical
         self.direction = sign
         self.scale = scale
-        start = CGPoint(x: (vertical ? source.y : source.x) * sign + (from + 4) * scale, y: vertical ? source.x : source.y)
+        start = CGPoint(x: (vertical ? source.y : source.x) * sign + from * scale, y: vertical ? source.x : source.y)
         end = CGPoint(x: (vertical ? target.y : target.x) * sign - (to + 5) * scale, y: vertical ? target.x : target.y)
     }
 
@@ -139,16 +173,23 @@ struct DiagramRoute {
         vertical ? CGPoint(x: y, y: x * direction) : CGPoint(x: x * direction, y: y)
     }
 
-    func append(to line: inout Path, ports: inout Path) {
-        let length = end.x - start.x
-        guard length > 0 else { return }
-        let mid = (start.x + end.x) / 2
+    var sourceEdge: CGRectEdge {
+        if vertical { return direction < 0 ? .minYEdge : .maxYEdge }
+        return direction < 0 ? .minXEdge : .maxXEdge
+    }
+
+    var source: CGPoint { point(start.x, start.y) }
+    var portRadius: CGFloat { 4.5 * scale }
+    var hasRoom: Bool { end.x > start.x + portRadius }
+
+    func append(to line: inout Path) {
+        guard hasRoom else { return }
+        let stem = start.x + portRadius
+        let length = end.x - stem
+        let mid = (stem + end.x) / 2
         let radius = min(8 * scale, length / 3, abs(end.y - start.y) / 2)
         let turn = end.y >= start.y ? radius : -radius
-        let r = 3 * scale
-        let source = point(start.x, start.y)
-        ports.addEllipse(in: CGRect(x: source.x - r, y: source.y - r, width: 2 * r, height: 2 * r))
-        line.move(to: point(start.x + r, start.y))
+        line.move(to: point(stem, start.y))
         if radius > 0 {
             line.addLine(to: point(mid - radius, start.y))
             line.addQuadCurve(to: point(mid, start.y + turn), control: point(mid, start.y))

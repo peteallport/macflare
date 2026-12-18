@@ -113,13 +113,22 @@ struct DiagramLayout {
     }
 }
 
-/// Only wheel events are handled here. Clicks, drags, and magnification belong to SwiftUI.
+/// SwiftUI handles gestures and, on macOS 15 and later, the grab cursor.
 struct DiagramWheel: NSViewRepresentable {
+    let dragging: Bool
     var scroll: (CGSize, CGPoint, Bool) -> Void
 
     final class WheelView: NSView {
         var scroll: ((CGSize, CGPoint, Bool) -> Void)?
         override var isFlipped: Bool { true }
+        var dragging = false
+
+        override func resetCursorRects() {
+            super.resetCursorRects()
+            if #unavailable(macOS 15) {
+                addCursorRect(visibleRect, cursor: dragging ? .closedHand : .openHand)
+            }
+        }
 
         override func hitTest(_ point: NSPoint) -> NSView? {
             NSApp.currentEvent?.type == .scrollWheel ? super.hitTest(point) : nil
@@ -133,5 +142,11 @@ struct DiagramWheel: NSViewRepresentable {
     }
 
     func makeNSView(context: Context) -> WheelView { WheelView() }
-    func updateNSView(_ view: WheelView, context: Context) { view.scroll = scroll }
+    func updateNSView(_ view: WheelView, context: Context) {
+        view.scroll = scroll
+        if #unavailable(macOS 15), view.dragging != dragging {
+            view.dragging = dragging
+            view.window?.invalidateCursorRects(for: view)
+        }
+    }
 }
