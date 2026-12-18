@@ -103,6 +103,7 @@ struct ConnectionDiagram: View {
     }
 
     private func controls(_ layout: DiagramLayout, columns: [DiagramColumn]) -> some View {
+        let displayedZoom = Double(layout.camera.displayedZoom)
         func step(_ factor: CGFloat) {
             var next = layout.camera
             let target = factor > 1 ? max(0.25, next.zoom * factor) : next.zoom * factor
@@ -112,8 +113,8 @@ struct ConnectionDiagram: View {
         return HStack(spacing: 10) {
             Button("Zoom Out", systemImage: "minus") { step(0.8) }
                 .disabled(layout.zoom <= layout.minimum).help("Zoom Out")
-            Button { camera = DiagramCamera(zoom: 1) } label: {
-                Text(layout.zoom < 0.01 ? "<1%" : Double(layout.zoom).formatted(.percent.precision(.fractionLength(0)))).monospacedDigit()
+            Button { camera = .actualSize } label: {
+                Text(displayedZoom < 0.01 ? "<1%" : displayedZoom.formatted(.percent.precision(.fractionLength(0)))).monospacedDigit()
             }.help("Actual Size")
             Button("Zoom In", systemImage: "plus") { step(1.25) }
                 .disabled(layout.zoom >= 3).help("Zoom In")

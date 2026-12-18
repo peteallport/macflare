@@ -9,8 +9,13 @@ import SwiftUI
 
 /// The origin of the map is the center of the focused resource. Pan is in screen points.
 struct DiagramCamera: Equatable {
+    /// The full-size map uses 1.25 screen points per layout point.
+    static let actualSize = DiagramCamera(zoom: 1.25)
+
     var zoom: CGFloat
     var pan: CGSize = .zero
+
+    var displayedZoom: CGFloat { zoom / Self.actualSize.zoom }
 
     mutating func move(by delta: CGSize) {
         pan.width += delta.width
@@ -120,10 +125,10 @@ struct DiagramLayout {
         viewport = size
         // Leave clearance for the floating controls when fitting the diagram.
         let available = max(1, size.height - 60)
-        width = min(860, max(650, size.width / 1.25))
+        width = min(860, max(650, size.width / DiagramCamera.actualSize.zoom))
         card = (width - 164) / 3
         let height = max(154, CGFloat(rows) * Self.pitch + 20)
-        fit = min(1.25, max(1, size.width) / width, available / height)
+        fit = min(DiagramCamera.actualSize.zoom, max(1, size.width) / width, available / height)
         // Large maps open at a readable scale. Fit can still show the whole map.
         self.camera = camera ?? DiagramCamera(zoom: max(0.875, fit))
     }
@@ -249,7 +254,7 @@ struct DiagramLayout {
         }
         let w = bounds.width / zoom + card + 32
         let h = bounds.height / zoom + 106
-        let next = min(1.25, max(1, viewport.width) / w, max(1, viewport.height - 60) / h)
+        let next = min(DiagramCamera.actualSize.zoom, max(1, viewport.width) / w, max(1, viewport.height - 60) / h)
         return DiagramCamera(zoom: next, pan: CGSize(width: (gridOrigin.x - bounds.midX) * next / zoom,
                                                      height: (gridOrigin.y - bounds.midY) * next / zoom))
     }
