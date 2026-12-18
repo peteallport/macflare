@@ -17,7 +17,11 @@ concurrency:
 
 jobs:
   build-and-test:
-    name: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'Full Coverage Suite' || 'Critical Coverage Suite' }}
+    # The main branch requires this exact check name on pull requests.
+    name: >-
+      ${{ github.event_name == 'pull_request' && 'Debug tests and Release build' ||
+          github.event_name == 'push' && 'Critical Coverage Suite' ||
+          'Full Coverage Suite' }}
     runs-on: xcode-27
     timeout-minutes: 35
     env:
