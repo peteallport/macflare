@@ -68,15 +68,16 @@ struct DiagramLayout {
         CGSize(width: card * zoom, height: (center ? 76 : 62) * zoom)
     }
 
-    /// Use the same interrupted outline for the glass reflection and the selection border.
-    func outline(columns: [DiagramColumn], ports: [DiagramPort], active: MapEndpoint?) -> Path {
+    /// The glass samples only a narrow strip under the solid selection stroke.
+    func outline(columns: [DiagramColumn], ports: [DiagramPort], active: MapEndpoint?, reflection: Bool = false) -> Path {
         var path = Path()
+        let weight = DiagramStroke.weight(at: zoom)
         func addCard(at point: CGPoint, center: Bool) {
             let size = cardSize(center: center)
             let rect = CGRect(x: point.x - size.width / 2, y: point.y - size.height / 2, width: size.width, height: size.height)
-            let weight: CGFloat = center ? 1.5 : 2
-            let edge = cardShape.inset(by: weight / 2).path(in: rect)
-            path.addPath(edge.strokedPath(StrokeStyle(lineWidth: weight)))
+            let strip = min(center ? 1.5 : 2, weight / 2)
+            let edge = cardShape.inset(by: reflection ? strip / 2 : 0).path(in: rect)
+            path.addPath(edge.strokedPath(StrokeStyle(lineWidth: reflection ? strip : weight)))
         }
         addCard(at: center, center: true)
         for column in columns {
@@ -85,7 +86,10 @@ struct DiagramLayout {
             }
         }
         var cutouts = Path()
-        for port in ports { cutouts.addEllipse(in: port.bounds) }
+        for port in ports {
+            let inset = port.highlighted ? weight / 2 : 0
+            cutouts.addEllipse(in: port.bounds.insetBy(dx: inset, dy: inset))
+        }
         return path.subtracting(cutouts)
     }
 

@@ -54,7 +54,7 @@ extension MapEndpoint {
     }
 }
 
-/// Keep the line and its source ring the same color and width.
+/// Cards, wires, and source rings share one stroke at every zoom.
 struct DiagramStroke {
     static let selection = Color.accentColor
     let color: Color
@@ -62,8 +62,10 @@ struct DiagramStroke {
 
     init(scale: CGFloat, highlighted: Bool, dimmed: Bool) {
         color = highlighted ? Self.selection : Color(nsColor: .systemGray).opacity(dimmed ? 0.32 : 1)
-        weight = max(0.8, 2.2 * scale)
+        weight = Self.weight(at: scale)
     }
+
+    static func weight(at scale: CGFloat) -> CGFloat { max(0.8, 2.2 * scale) }
 }
 
 struct DiagramWires: View {
@@ -200,7 +202,9 @@ struct DiagramRoute {
         let mid = (stem + end.x) / 2
         let radius = min(8 * scale, length / 3, abs(end.y - start.y) / 2)
         let turn = end.y >= start.y ? radius : -radius
-        line.move(to: point(stem, start.y))
+        // Meet the ring within its stroke so antialiasing cannot open a seam.
+        let overlap = min(portRadius, DiagramStroke.weight(at: scale) / 2)
+        line.move(to: point(stem - overlap, start.y))
         if radius > 0 {
             line.addLine(to: point(mid - radius, start.y))
             line.addQuadCurve(to: point(mid, start.y + turn), control: point(mid, start.y))

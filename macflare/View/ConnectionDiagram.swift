@@ -153,7 +153,6 @@ struct ConnectionDiagram: View {
                 .contextMenu { Button("Reset Layout", action: resetLayout) }
             if !layout.overview {
                 let ports = DiagramPort.sources(columns, layout: layout, active: active)
-                let outline = layout.outline(columns: columns, ports: ports, active: active)
                 ZStack {
                     card(map.center, id: .center, layout: layout, base: base)
                         .position(layout.center)
@@ -163,13 +162,9 @@ struct ConnectionDiagram: View {
                                 .position(layout.position(index, rows: column.rows, input: column.input))
                         }
                     }
-                    // Keep the accent in the glass backdrop for the native warm reflection.
-                    outline.fill(DiagramStroke.selection).allowsHitTesting(false)
+                    layout.outline(columns: columns, ports: ports, active: active, reflection: true)
+                        .fill(DiagramStroke.selection).allowsHitTesting(false)
                 }.diagramGroup()
-                if active != nil {
-                    // The foreground line stays the same orange as the selected connection.
-                    outline.fill(DiagramStroke.selection).allowsHitTesting(false)
-                }
                 // Keep the clear ports above the cards, in a separate glass container
                 // so the two shapes never merge. Pointer events pass through to the map.
                 ZStack {
@@ -185,6 +180,9 @@ struct ConnectionDiagram: View {
                 }
                 .diagramGroup()
                 .overlay {
+                    if active != nil {
+                        layout.outline(columns: columns, ports: ports, active: active).fill(DiagramStroke.selection)
+                    }
                     ForEach(ports) { port in
                         let stroke = DiagramStroke(scale: layout.zoom, highlighted: port.highlighted, dimmed: active != nil)
                         Circle().strokeBorder(stroke.color, lineWidth: stroke.weight)
@@ -245,7 +243,9 @@ struct ConnectionDiagram: View {
         .diagramSurface(shape, opaque: opaque)
         .contentShape(shape)
         .gesture(interaction(id, base: base, click: choose))
-        .focusable()
+        // A pointer click should not add the macOS focus halo across the glass port.
+        .focusable(interactions: .activate)
+        .focusEffectDisabled(selected == item)
         .onKeyPress(.return) { choose(); return .handled }
         .onHover { inside in
             if inside, !center { hovered = item }
