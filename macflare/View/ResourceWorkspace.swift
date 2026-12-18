@@ -10,6 +10,8 @@ import SwiftUI
 struct ResourceWorkspace: View {
     let account: String
     let store: ResourceStore
+    @Binding var section: Workspace
+    var fixture = false
     var frozen = false
     var remember = false
     var access: CloudflareAuthManager?
@@ -35,7 +37,8 @@ struct ResourceWorkspace: View {
     @AppStorage("alternateRows") private var alternate = true
     @AppStorage("debug.showTagKeys") private var showKeys = true
     @State private var inspector = true
-    @State private var sidebarWidth = WorkspacePanel.sidebar.preferredWidth()
+    @AppStorage("showResourceMap") private var showMap = true
+    @State private var scanning = false
     @State private var inspectorWidth = WorkspacePanel.inspector.preferredWidth()
     @State private var revision = 0
 
@@ -134,6 +137,70 @@ struct ResourceWorkspace: View {
         if selection != restored { selection = restored }
     }
 
+    private func inventory(rows: [Resource], visible: [Resource], selected: [Resource], names: [String: String],
+                           grouping: ResourceGrouping, selection selectedRows: Binding<Set<ResourceSelection>>) -> some View {
+        let focus = selected.first ?? visible.first { $0.id.type == "worker" }
+            ?? visible.first { $0.id.type == "cloudflared_tunnel" } ?? visible.first
+        return MapTable(showingMap: showMap && focus != nil) { header in
+            if let focus {
+                ResourceMapView(account: account, access: access, fixture: fixture && !frozen,
+                                items: store.resources(for: account), focus: focus.id, headerHeight: header,
+                                scanning: $scanning) { destination in
+                    guard let row = rows.first(where: { $0.id == destination }),
+                          let group = ResourceGroup.sections([row], by: grouping).first else { return }
+                    if !visible.contains(where: { $0.id == destination }) {
+                        clearSearch()
+                        filter = ResourceFilter()
+                    }
+                    selectedRows.wrappedValue = [ResourceSelection(id: destination, section: group.id)]
+                }
+                .id(store.snapshot?.updated)
+            }
+        } table: {
+            ResourceList(rows: visible, domains: names, grouping: grouping, selection: selectedRows, columns: $columns,
+                         proposed: Set(proposals.keys), showInspector: { inspector = true },
+                         editTags: { row, key in editing = TagEditRequest(rows: [row], key: key) },
+                         review: { batch = $0 }, manageTags: { editing = TagEditRequest(rows: $0) }, compact: compact)
+                .overlay {
+                    if visible.isEmpty {
+                        if store.refreshing && store.snapshot == nil {
+                            ProgressView("Loading resources")
+                        } else if rows.isEmpty, !proposals.isEmpty || !local.entries.isEmpty {
+                            ContentUnavailableView("No Resources to Show", systemImage: "tray")
+                        } else if rows.isEmpty,
+                                  store.snapshot?.issues.contains(where: { $0.hasSuffix("access denied") }) == true {
+                            ContentUnavailableView {
+                                Label("Resource Access Required", systemImage: "lock.icloud")
+                            } description: {
+                                Text("Check your registered read permissions and sign in again.")
+                            }
+                        } else if store.refreshing {
+                            ProgressView("Checking more resource types")
+                        } else if !search.isEmpty || !tokens.isEmpty || filter != ResourceFilter() {
+                            ContentUnavailableView {
+                                Label("No Matches", systemImage: "magnifyingglass")
+                            } actions: {
+                                if !search.isEmpty || !tokens.isEmpty {
+                                    Button("Clear Search", action: clearSearch)
+                                } else {
+                                    Button("Show All Resources") { filter = ResourceFilter() }
+                                }
+                            }
+                        } else if store.failure != nil || store.snapshot?.issues.isEmpty == false {
+                            ContentUnavailableView("Resources Unavailable", systemImage: "exclamationmark.cloud",
+                                                   description: Text("Check coverage and the OAuth client’s read permissions."))
+                        } else {
+                            ContentUnavailableView {
+                                Label("No Resources Found", systemImage: "tray")
+                            } actions: {
+                                if !frozen { Button("Refresh Resources") { revision += 1 } }
+                            }
+                        }
+                    }
+                }
+        }
+    }
+
     var body: some View {
         let original = local.applying(to: store.resources(for: account))
         let earlierTags = local.earlierTags(in: original)
@@ -168,11 +235,8 @@ struct ResourceWorkspace: View {
         })
         let ids = Set(selection.map(\.id))
         let selected = visible.filter { ids.contains($0.id) }
-        NavigationSplitView {
-            ResourceSidebar(rows: rows, tokens: $tokens)
-                .navigationSplitViewColumnWidth(min: 155, ideal: sidebarWidth, max: 360)
-                .background { WorkspacePanel.sidebar.trackWidth($sidebarWidth) }
-        } detail: {
+        let tunnelAccount = access?.accounts.first { $0.id == account }
+        WorkspaceNavigation(section: $section, account: tunnelAccount, fixture: fixture, rows: rows, tokens: $tokens) {
             VStack(spacing: 0) {
                 if !proposals.isEmpty || invalidated {
                     HStack {
@@ -207,47 +271,7 @@ struct ResourceWorkspace: View {
                     }
                     .padding(.horizontal, 12).padding(.vertical, 8)
                 }
-                ResourceList(rows: visible, domains: names, grouping: grouping, selection: selectedRows, columns: $columns,
-                             proposed: Set(proposals.keys), showInspector: { inspector = true },
-                             editTags: { row, key in editing = TagEditRequest(rows: [row], key: key) },
-                             review: { batch = $0 }, manageTags: { editing = TagEditRequest(rows: $0) }, compact: compact)
-                    .overlay {
-                        if visible.isEmpty {
-                            if store.refreshing && store.snapshot == nil {
-                                ProgressView("Loading resources")
-                            } else if rows.isEmpty, !proposals.isEmpty || !local.entries.isEmpty {
-                                ContentUnavailableView("No Resources to Show", systemImage: "tray")
-                            } else if rows.isEmpty,
-                                      store.snapshot?.issues.contains(where: { $0.hasSuffix("access denied") }) == true {
-                                ContentUnavailableView {
-                                    Label("Resource Access Required", systemImage: "lock.icloud")
-                                } description: {
-                                    Text("Check your registered read permissions and sign in again.")
-                                }
-                            } else if store.refreshing {
-                                ProgressView("Checking more resource types")
-                            } else if !search.isEmpty || !tokens.isEmpty || filter != ResourceFilter() {
-                                ContentUnavailableView {
-                                    Label("No Matches", systemImage: "magnifyingglass")
-                                } actions: {
-                                    if !search.isEmpty || !tokens.isEmpty {
-                                        Button("Clear Search", action: clearSearch)
-                                    } else {
-                                        Button("Show All Resources") { filter = ResourceFilter() }
-                                    }
-                                }
-                            } else if store.failure != nil || store.snapshot?.issues.isEmpty == false {
-                                ContentUnavailableView("Resources Unavailable", systemImage: "exclamationmark.cloud",
-                                                       description: Text("Check coverage and the OAuth client’s read permissions."))
-                            } else {
-                                ContentUnavailableView {
-                                    Label("No Resources Found", systemImage: "tray")
-                                } actions: {
-                                    if !frozen { Button("Refresh Resources") { revision += 1 } }
-                                }
-                            }
-                        }
-                    }
+                inventory(rows: rows, visible: visible, selected: selected, names: names, grouping: grouping, selection: selectedRows)
                 Divider()
                 ResourceStatus(store: store, count: visible.count, frozen: frozen, selectionCount: selected.count,
                                account: account, access: access) { type in
@@ -256,7 +280,6 @@ struct ResourceWorkspace: View {
                     tokens = [.type(type)]
                 }
             }
-            .modifier(ResourceHeader())
             .inspector(isPresented: $inspector) {
                 ResourceInspector(rows: selected, domains: names, edit: { editing = TagEditRequest(rows: selected) })
                     .inspectorColumnWidth(min: 230, ideal: inspectorWidth, max: 440)
@@ -278,11 +301,14 @@ struct ResourceWorkspace: View {
             // while AppKit assembles navigation items can invalidate minSize.
             .toolbar {
                 ResourceFiltersToolbar(domains: domains, names: names, types: types, keys: keys,
-                                       filter: $filter, tokens: $tokens, search: $search)
+                                       filter: $filter, tokens: $tokens, search: $search,
+                                       showMap: $showMap, scanning: $scanning,
+                                       canScan: !frozen && (fixture || access != nil) && !visible.isEmpty && !store.refreshing
+                                           && (types.contains("worker") || types.contains("pages_project")))
                 ResourceLayoutToolbar(groupChoice: groupChoice, keys: keys, compact: $compact,
-                                      alternate: $alternate, showKeys: $showKeys, columns: $columns,
+                                      alternate: $alternate, showKeys: $showKeys, showMap: $showMap, columns: $columns,
                                       resetLayout: resetLayout)
-                ResourceActionsToolbar(selected: selected, frozen: frozen, refreshing: store.refreshing,
+                ResourceActionsToolbar(selected: selected, frozen: frozen, refreshing: store.refreshing || scanning,
                                        batch: $batch, editing: $editing, inspector: $inspector,
                                        refresh: { revision += 1 })
             }
@@ -334,7 +360,6 @@ struct ResourceWorkspace: View {
         .modifier(TablePreference(key: "table.compact", value: $compact, enabled: remember))
         .modifier(TablePreference(key: "table.alternate", value: $alternate, enabled: remember))
         .modifier(TablePreference(key: "table.inspector", value: $inspector, enabled: remember))
-        .modifier(TablePreference(key: WorkspacePanel.sidebar.key, value: $sidebarWidth, enabled: remember))
         .modifier(TablePreference(key: WorkspacePanel.inspector.key, value: $inspectorWidth, enabled: remember))
         .modifier(TablePreference(key: SavedRows.key(account), value: preferences, enabled: remember))
         .onChange(of: filter.domain) {
@@ -355,11 +380,11 @@ struct ResourceWorkspace: View {
             filter.domain = UserDefaults.standard.string(forKey: "resourceDomain." + account)
         }
         .onChange(of: phase) { _, newPhase in
-            if !frozen && newPhase == .active && !store.refreshing,
+            if section == .resources && !frozen && newPhase == .active && !store.refreshing,
                store.snapshot.map({ Date().timeIntervalSince($0.updated) >= 60 }) ?? true { revision += 1 }
         }
-        .task(id: [revision, access?.accessRevision ?? 0, tagSave == nil ? 0 : 1]) {
-            guard tagSave == nil, !Task.isCancelled else { return }
+        .task(id: [revision, access?.accessRevision ?? 0, tagSave == nil ? 0 : 1, section == .resources ? 1 : 0]) {
+            guard section == .resources, tagSave == nil, !Task.isCancelled else { return }
             store.select(account)
             while !Task.isCancelled {
                 await store.refresh(load)
@@ -372,27 +397,5 @@ struct ResourceWorkspace: View {
                 catch { return }
             }
         }
-    }
-}
-
-private struct ResourceSidebar: View {
-    let rows: [Resource]
-    @Binding var tokens: [SearchToken]
-    @AppStorage("debug.showTagKeys") private var showKeys = true
-    @SceneStorage("keysExpanded") private var keysExpanded = true
-
-    var body: some View {
-        List(selection: .constant(ResourceScope.all)) {
-            Label("Resources", systemImage: "square.grid.2x2")
-                .badge(rows.count).tag(ResourceScope.all)
-            if showKeys {
-                Section("Tags", isExpanded: $keysExpanded) {
-                    SidebarTags(rows: rows, tokens: $tokens)
-                        .selectionDisabled()
-                }
-            }
-        }
-        .listStyle(.sidebar)
-        .monospacedDigit()
     }
 }

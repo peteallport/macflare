@@ -37,6 +37,39 @@ struct WorkspaceLayoutTests {
         #expect(tokens == [.type("worker")])
     }
 
+    #if DEBUG
+    @Test func sidebarSwitchesBetweenResourceMapAndUnselectedTunnels() async throws {
+        let auth = CloudflareAuthManager()
+        let defaults = try #require(UserDefaults(suiteName: UUID().uuidString))
+        func content(_ section: Workspace) -> some View {
+            ResourceFixture(section: .constant(section)).environment(auth).defaultAppStorage(defaults)
+        }
+        let host = NSHostingController(rootView: content(.resources))
+        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 1100, height: 700),
+                              styleMask: [.titled, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
+        window.toolbar = NSToolbar(identifier: UUID().uuidString)
+        window.contentViewController = host
+        defer { window.orderOut(nil) }
+        func descendants(_ view: NSView) -> [NSView] {
+            [view] + view.subviews.flatMap { descendants($0) }
+        }
+        for section in [Workspace.resources, .tunnels, .resources] {
+            host.rootView = content(section)
+            try await Task.sleep(for: .milliseconds(350))
+            window.layoutIfNeeded()
+            let views = descendants(host.view)
+            let table = try #require(views.compactMap { $0 as? NSTableView }.first { $0.numberOfColumns >= 4 })
+            #expect(table.numberOfRows > 0)
+            let split = views.compactMap { $0 as? NSSplitView }.contains { !$0.isVertical && $0.arrangedSubviews.count == 2 }
+            #expect(split == (section == .resources))
+            if section == .tunnels { #expect(table.selectedRow == -1) }
+            if #available(macOS 26, *) {
+                #expect(window.titlebarAppearsTransparent == (section == .resources))
+            }
+        }
+    }
+    #endif
+
     @Test func selectAllAfterFilteringGroupedResources() async throws {
         let account = UUID().uuidString
         let key = SavedRows.key(account)
@@ -50,7 +83,7 @@ struct WorkspaceLayoutTests {
                             name: i < 70 ? "match-\(i)" : "other-\(i)", zone: nil,
                             tags: tags)
         }
-        let workspace = ResourceWorkspace(account: account, store: ResourceStore(), frozen: true, remember: true) { _ in
+        let workspace = ResourceWorkspace(account: account, store: ResourceStore(), section: .constant(.resources), frozen: true, remember: true) { _ in
             InventorySnapshot(resources: rows, issues: [], updated: Date())
         }
         let host = NSHostingController(rootView: WorkspaceTransition(content: workspace, toolbarID: "selection-" + account))
@@ -205,7 +238,7 @@ struct WorkspaceLayoutTests {
                               name: "very-long-domain-name-for-toolbar-layout.example.test",
                               zone: "example", tags: [:])
         let store = ResourceStore()
-        let workspace = ResourceWorkspace(account: "fixture", store: store, frozen: true) { _ in
+        let workspace = ResourceWorkspace(account: "fixture", store: store, section: .constant(.resources), frozen: true) { _ in
             InventorySnapshot(resources: [domain], issues: [], updated: Date())
         }
         .toolbar {
@@ -216,7 +249,14 @@ struct WorkspaceLayoutTests {
             }
             .toolbarControlMargins()
         }
-        let host = NSHostingController(rootView: WorkspaceTransition(content: workspace))
+        // Isolate toolbar customization from the running test host's Resources window.
+        let id = "resources-" + UUID().uuidString
+        let welcome = WorkspaceNavigation(section: .constant(.resources)) { Text("Sign In") }
+        let first = NSWindow(contentViewController: NSHostingController(rootView: WorkspaceTransition(content: welcome, toolbarID: id)))
+        defer { first.orderOut(nil) }
+        try await Task.sleep(for: .milliseconds(250))
+        first.layoutIfNeeded()
+        let host = NSHostingController(rootView: WorkspaceTransition(content: workspace, toolbarID: id))
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1100, height: 580),
                               styleMask: [.titled, .resizable, .closable], backing: .buffered, defer: false)
         window.contentViewController = host
@@ -225,7 +265,8 @@ struct WorkspaceLayoutTests {
             window.setContentSize(NSSize(width: width, height: 580))
             try await Task.sleep(for: .milliseconds(300))
             window.layoutIfNeeded()
-            #expect(window.toolbar?.identifier.contains("resources") == true)
+            #expect(window.toolbar?.identifier.contains(id) == true)
+            #expect(window.toolbar?.identifier == first.toolbar?.identifier)
             #expect(window.toolbar?.items.isEmpty == false)
         }
         #expect(store.resources(for: "fixture") == [domain])
@@ -234,12 +275,12 @@ struct WorkspaceLayoutTests {
 
 private struct WorkspaceTransition<Content: View>: View {
     let content: Content
-    var toolbarID = "resources"
+    let toolbarID: String
     @State private var signedIn = false
 
     var body: some View {
         Group {
-            if signedIn { content } else { Text("Sign In") }
+            if signedIn { content } else { WorkspaceNavigation(section: .constant(.resources)) { Text("Sign In") } }
         }
         .toolbar(id: toolbarID) {
             ToolbarItem(id: "data-source") {

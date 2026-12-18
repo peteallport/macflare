@@ -122,29 +122,34 @@ struct DiagramStack {
 struct DiagramLayout {
     static let pitch: CGFloat = 86
     let viewport: CGSize
+    let headerHeight: CGFloat
     let width: CGFloat
     let card: CGFloat
     let fit: CGFloat
     var camera: DiagramCamera
     var offsets: [DiagramNode: CGSize] = [:]
 
-    init(size: CGSize, rows: Int, camera: DiagramCamera?, offsets: [DiagramNode: CGSize] = [:]) {
+    init(size: CGSize, rows: Int, camera: DiagramCamera?, offsets: [DiagramNode: CGSize] = [:], headerHeight: CGFloat = 0) {
         self.offsets = offsets
         viewport = size
+        self.headerHeight = headerHeight
         // Leave clearance for the floating controls when fitting the diagram.
-        let available = max(1, size.height - 60)
+        let available = max(1, size.height - headerHeight - 60)
         width = min(860, max(650, size.width / DiagramCamera.actualSize.zoom))
         card = (width - 164) / 3
         let height = max(154, CGFloat(rows) * Self.pitch + 20)
-        fit = min(DiagramCamera.actualSize.zoom, max(1, size.width) / width, available / height)
-        // Large maps open at a readable scale. Fit can still show the whole map.
-        self.camera = camera ?? DiagramCamera(zoom: max(0.875, fit))
+        let fitWidth = max(1, size.width) / (rows == 0 ? card + 32 : width)
+        fit = min(DiagramCamera.actualSize.zoom, fitWidth, available / height)
+        // Start with up to four rows in view, including in the split workspace.
+        // Larger maps can still zoom out to fit all of their connections.
+        let readable = min(0.875, fitWidth, available / (4 * Self.pitch + 20))
+        self.camera = camera ?? DiagramCamera(zoom: max(readable, fit))
     }
 
     var overview: Bool { zoom < 0.25 }
     var minimum: CGFloat { min(0.5, fit) }
     var zoom: CGFloat { camera.zoom }
-    var origin: CGPoint { CGPoint(x: viewport.width / 2, y: (viewport.height - 60) / 2) }
+    var origin: CGPoint { CGPoint(x: viewport.width / 2, y: (viewport.height + headerHeight - 60) / 2) }
     var gridOrigin: CGPoint { CGPoint(x: origin.x + camera.pan.width, y: origin.y + camera.pan.height) }
     var center: CGPoint { translated(gridOrigin, by: .center) }
     var gridSpacing: CGFloat { 20 * zoom }
@@ -262,7 +267,7 @@ struct DiagramLayout {
         }
         let w = bounds.width / zoom + card + 32
         let h = bounds.height / zoom + 106
-        let next = min(DiagramCamera.actualSize.zoom, max(1, viewport.width) / w, max(1, viewport.height - 60) / h)
+        let next = min(DiagramCamera.actualSize.zoom, max(1, viewport.width) / w, max(1, viewport.height - headerHeight - 60) / h)
         return DiagramCamera(zoom: next, pan: CGSize(width: (gridOrigin.x - bounds.midX) * next / zoom,
                                                      height: (gridOrigin.y - bounds.midY) * next / zoom))
     }

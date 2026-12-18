@@ -36,7 +36,7 @@ Use short-lived feature branches and pull requests into `main`; there is no sepa
 
 ## Tunnels
 
-Choose **Tunnels** in the toolbar. **All** combines the selected Cloudflare account and tunnels discovered on this Mac. **Selected Account** and **This Mac** narrow the list. A healthy tunnel can have a stopped local connector if another machine is connected.
+Choose **Tunnels** in the sidebar. **All** combines the selected Cloudflare account and tunnels discovered on this Mac. **Selected Account** and **This Mac** narrow the list. A healthy tunnel can have a stopped local connector if another machine is connected.
 
 ![Tunnels table and inspector with sample data](Docs/Tunnels.png)
 
@@ -48,7 +48,7 @@ Use the [packaged build](CONTRIBUTING.md#packaging-the-tunnel-connector) to run 
 
 ## Resource Map
 
-Choose **Resource Map** to explore the selected account. Search by name, ID, or type. Select a node and choose **Focus** to follow a matched resource. The map shows configured relationships. Lines do not indicate traffic or health.
+Choose **Resources** in the sidebar. Select a row to explore its connections on the map above the table. Drag the divider to resize the map, or use **View Options → Show Resource Map** to hide or restore it. Select a card and choose **Focus** to follow its resource in the table. The map shows configured relationships. Lines do not indicate traffic or health.
 
 Drag a card to bring it to the front, or drag the dotted canvas to pan. Hover temporarily raises a card and traces its path. Click to keep the path highlighted. Moving cards changes only the current view. Choose **Reset Layout** to restore the original positions and stacking order.
 
@@ -56,9 +56,9 @@ Pinch or hold Command while scrolling to zoom around the pointer up to 300%. Cho
 
 ![Sample Worker with a custom domain, a route, and four bindings](Docs/ResourceMap.png)
 
-Opening a Worker or Pages project reads its bindings. **Filters → Find Connections** checks Workers and production Pages configurations across the account so you can trace a database, namespace, bucket, or queue back to its callers. You can stop the scan. Missing permissions and incomplete listings can leave connections unknown. **Filters → Refresh Resources** reloads the inventory.
+Opening a Worker or Pages project reads its bindings. **Filters → Find Connections** checks Workers and production Pages configurations across the account so you can trace a database, namespace, bucket, or queue back to its callers. You can stop the scan. Missing permissions and incomplete listings can leave connections unknown. Choose **Refresh Resources** in the toolbar to reload the inventory.
 
-In **Tunnels**, switch from the table to the map and select a tunnel. Hover over a hostname or select it to trace its ingress rule to the corresponding origin. Private routes terminate at the tunnel. Local maps work while signed out. See [Live Service Map #15](https://github.com/peteallport/macflare/issues/15) for planned activity and management features.
+In **Tunnels**, select a row and turn on **Connection Map** in the toolbar. Hover over a hostname or select it to trace its ingress rule to the corresponding origin. Private routes terminate at the tunnel. Local maps work while signed out. See [Live Service Map #15](https://github.com/peteallport/macflare/issues/15) for planned activity and management features.
 
 ![Sample tunnel with public rules and a private network](Docs/TunnelMap.png)
 

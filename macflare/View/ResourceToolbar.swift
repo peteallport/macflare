@@ -15,6 +15,9 @@ struct ResourceFiltersToolbar: ToolbarContent {
     @Binding var filter: ResourceFilter
     @Binding var tokens: [SearchToken]
     @Binding var search: String
+    @Binding var showMap: Bool
+    @Binding var scanning: Bool
+    let canScan: Bool
 
     private func tokenToggle(_ token: SearchToken, label: String) -> some View {
         Toggle(label, isOn: Binding(get: { tokens.contains(token) }, set: { enabled in
@@ -68,7 +71,14 @@ struct ResourceFiltersToolbar: ToolbarContent {
                 }
                 Button("Clear Filters") { search = ""; tokens = []; filter.scope = .all }
                     .disabled(tokens.isEmpty && search.isEmpty && filter.scope == .all)
-            }.help("Filter by Tag Status, Resource Type, or Tag Key")
+                if canScan || scanning {
+                    Divider()
+                    Button(scanning ? "Stop Finding Connections" : "Find Connections") {
+                        showMap = true
+                        scanning.toggle()
+                    }
+                }
+            }.help("Filter Resources and Find Connections")
         }
     }
 }
@@ -79,6 +89,7 @@ struct ResourceLayoutToolbar: ToolbarContent {
     @Binding var compact: Bool
     @Binding var alternate: Bool
     @Binding var showKeys: Bool
+    @Binding var showMap: Bool
     @Binding var columns: TableColumnCustomization<InventoryRow>
     let resetLayout: () -> Void
 
@@ -86,6 +97,7 @@ struct ResourceLayoutToolbar: ToolbarContent {
         ToolbarItem(id: "view") {
             Menu("View Options", systemImage: "slider.horizontal.3") {
                 ResourceGroupingPicker(grouping: $groupChoice, keys: keys)
+                Toggle("Show Resource Map", isOn: $showMap)
                 Toggle("Compact Rows", isOn: $compact)
                 Toggle("Alternating Rows", isOn: $alternate)
                 Menu("Columns") {

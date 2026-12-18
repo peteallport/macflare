@@ -44,7 +44,6 @@ enum TunnelAction: Identifiable {
 struct TunnelsView: View {
     let account: CloudflareAccount?
     var fixture = false
-    var mapOnly = false
     @State private var showingMap = false
     @Environment(CloudflareAuthManager.self) private var auth
     @State private var selected: String?
@@ -75,8 +74,7 @@ struct TunnelsView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if !mapOnly && !showingMap { controls }
-            if !fixture && !runner.available && !mapOnly && !showingMap {
+            if !fixture && !runner.available {
                 Text("This build omits cloudflared. Use the packaged build to run connectors.")
                     .foregroundStyle(.secondary).padding(.bottom, 8)
             }
@@ -87,18 +85,27 @@ struct TunnelsView: View {
                     Button("Dismiss") { self.message = nil }
                 }.padding(.horizontal).padding(.bottom, 8)
             }
-            if mapOnly || showingMap {
-                tunnelMap
-            } else {
-                Divider()
-                HSplitView {
-                    table.frame(minWidth: 420)
-                    if let row = rows.first(where: { $0.id == selected }) {
-                        inspector(row).frame(minWidth: 245, idealWidth: 290, maxWidth: 400)
+            let row = rows.first { $0.id == selected }
+            HSplitView {
+                MapTable(showingMap: showingMap && !rows.isEmpty) { header in
+                    if let row {
+                        TunnelConnections(row: row, api: account.map { TunnelAPI(client: auth.makeAPIClient(), account: $0.id) },
+                                          fixture: fixture, revision: refreshID, headerHeight: header)
+                            .id(row.id)
+                    } else {
+                        ContentUnavailableView("Select a Tunnel", systemImage: "network")
                     }
+                } table: {
+                    table
+                }
+                .frame(minWidth: 310)
+                if let row {
+                    inspector(row).frame(minWidth: 245, idealWidth: 290, maxWidth: 400)
                 }
             }
         }
+        .searchable(text: $search, placement: .toolbar, prompt: "Find Tunnels")
+        .toolbar { controls }
         .sheet(item: $action, onDismiss: refresh) { action in
             TunnelSheet(action: action, account: account)
                 .environment(auth)
@@ -120,37 +127,41 @@ struct TunnelsView: View {
         .onChange(of: filter) { selected = nil }
     }
 
-    private var controls: some View {
-        HStack(spacing: 10) {
-            Picker("Show", selection: $filter) {
-                ForEach(TunnelFilter.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+    @ToolbarContentBuilder private var controls: some ToolbarContent {
+        ToolbarItem(id: "tunnel-filter", placement: .navigation) {
+            ToolbarSelectionMenu(title: Text(filter == .all ? "All Tunnels" : filter.rawValue)) {
+                Picker("Show", selection: $filter) {
+                    ForEach(TunnelFilter.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                }
+                .pickerStyle(.inline)
             }
-            .labelsHidden().pickerStyle(.segmented).fixedSize()
-            Spacer()
-            if partial || accountPartial {
-                Text("Partial Coverage").foregroundStyle(.secondary)
-                accessMenu.fixedSize()
+            .help("Filter Tunnels")
+        }
+        .toolbarControlMargins()
+        if partial || accountPartial {
+            ToolbarItem(id: "tunnel-access") {
+                accessMenu.help("Partial Coverage · Grant Access")
             }
-            if !fixture, !auth.state.isSignedIn {
+        }
+        if !fixture, !auth.state.isSignedIn {
+            ToolbarItem(id: "tunnel-sign-in") {
                 Button("Sign In") { Task { await auth.signIn() } }.disabled(!auth.hasRegistration)
             }
-            if !mapOnly {
-                Picker("View", selection: $showingMap) {
-                    Image(systemName: "tablecells").accessibilityLabel("Table").tag(false)
-                    Image(systemName: "point.3.connected.trianglepath.dotted").accessibilityLabel("Map").tag(true)
-                }
-                .labelsHidden().pickerStyle(.segmented).fixedSize()
-                .help("Table or Connection Map")
-            }
-            Button("Refresh", systemImage: "arrow.clockwise", action: refresh)
-                .labelStyle(.iconOnly).disabled(busy)
-            createMenu
         }
-        .padding(12)
+        ToolbarItem(id: "tunnel-map") {
+            Toggle("Connection Map", systemImage: "point.3.connected.trianglepath.dotted", isOn: $showingMap)
+                .help("Show or Hide Connection Map")
+        }
+        ToolbarItem(id: "tunnel-refresh") {
+            Button("Refresh Tunnels", systemImage: "arrow.clockwise", action: refresh)
+                .keyboardShortcut("r").help("Refresh Tunnels").disabled(busy)
+        }
+        ToolbarItem(id: "tunnel-create") { createMenu.labelStyle(.iconOnly).help("New Tunnel") }
     }
 
     private var accessMenu: some View {
-        Menu("Grant Access") {
+        Menu("Partial Coverage") {
+            Text("Grant Access")
             Button("Choose Configuration Folder…", action: chooseFolder)
             if let account {
                 Button("Update Cloudflare Access…") {
@@ -174,62 +185,6 @@ struct TunnelsView: View {
         .menuStyle(.button).fixedSize().disabled(fixture || busy)
     }
 
-    private var tunnelMap: some View {
-        let items = rows
-        return NavigationSplitView {
-            List(items, selection: $selected) { row in
-                HStack(spacing: 6) {
-                    Image(systemName: row.quick == nil ? "network" : "bolt").foregroundStyle(.secondary).frame(width: 18)
-                    Text(row.title).lineLimit(1).truncationMode(.middle)
-                }.help(row.title).tag(row.id)
-            }
-            .listStyle(.sidebar)
-            .navigationSplitViewColumnWidth(min: 155, ideal: 220, max: 360)
-        } detail: {
-            Group {
-                if let row = items.first(where: { $0.id == selected }) {
-                    TunnelConnections(row: row, api: account.map { TunnelAPI(client: auth.makeAPIClient(), account: $0.id) },
-                                      fixture: fixture, revision: refreshID)
-                        .id(row.id)
-                } else {
-                    ContentUnavailableView(items.isEmpty ? "No Tunnels" : "Select a Tunnel", systemImage: "network")
-                }
-            }.frame(maxWidth: .infinity, maxHeight: .infinity)
-            .overlay(alignment: .topLeading) {
-                if partial || accountPartial {
-                    HStack {
-                        Text("Partial Coverage").foregroundStyle(.secondary)
-                        accessMenu
-                    }.padding(12)
-                }
-            }
-            .searchable(text: $search, placement: .toolbar, prompt: "Find Tunnels")
-            .toolbar {
-                if !mapOnly {
-                    ToolbarItem(id: "tunnel-table") {
-                        Button("Show Table", systemImage: "tablecells") { showingMap = false }.help("Show Table")
-                    }
-                }
-                ToolbarItem(id: "map-create-tunnel") { createMenu.labelStyle(.iconOnly).help("New Tunnel") }
-                ToolbarItem(id: "tunnel-map-filters") {
-                    Menu("Filters", systemImage: filter == .all ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill") {
-                        Picker("Show", selection: $filter) {
-                            ForEach(TunnelFilter.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-                        }.pickerStyle(.inline)
-                        Divider()
-                        Button("Refresh Tunnels", action: refresh).keyboardShortcut("r").disabled(busy)
-                        if !fixture, !auth.state.isSignedIn {
-                            Button("Sign In") { Task { await auth.signIn() } }.disabled(!auth.hasRegistration)
-                        }
-                        if !fixture && !runner.available {
-                            Text("Use the packaged build to run connectors.")
-                        }
-                    }.help("Filter Tunnels")
-                }
-            }
-        }
-    }
-
     private var table: some View {
         Table(rows, selection: $selected) {
             TableColumn("Tunnel") { row in
@@ -244,7 +199,6 @@ struct TunnelsView: View {
             }
             TableColumn("This Mac") { row in status(row.state, selected: selected == row.id) }
         }
-        .searchable(text: $search, prompt: "Find Tunnels")
         .overlay {
             if rows.isEmpty {
                 if busy { ProgressView() }
@@ -488,6 +442,7 @@ private struct TunnelConnections: View {
     let api: TunnelAPI?
     let fixture: Bool
     let revision: UUID
+    let headerHeight: CGFloat
     @State private var map: ResourceMap?
 
     private enum Request: Equatable {
@@ -496,7 +451,7 @@ private struct TunnelConnections: View {
 
     var body: some View {
         Group {
-            if let map { ConnectionDiagram(map: map) }
+            if let map { ConnectionDiagram(map: map, headerHeight: headerHeight) }
             else { ProgressView() }
         }
         .task(id: Request.tunnel(revision: revision, named: row.named, files: row.files,

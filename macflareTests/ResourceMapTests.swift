@@ -161,6 +161,20 @@ struct ResourceMapTests {
         #expect(focused.status == "Healthy")
     }
 
+    @Test func embeddedMapFitsBetweenToolbarAndControls() {
+        for size in [CGSize(width: 316, height: 271), CGSize(width: 636, height: 361), CGSize(width: 900, height: 580)] {
+            let layout = DiagramLayout(size: size, rows: 4, camera: nil, headerHeight: 52)
+            let card = layout.cardSize(center: false)
+            let first = layout.position(0, rows: 4, input: true)
+            let last = layout.position(3, rows: 4, input: false)
+            #expect(first.x - card.width / 2 >= 0)
+            #expect(first.y - card.height / 2 >= layout.headerHeight)
+            #expect(last.x + card.width / 2 <= size.width)
+            #expect(last.y + card.height / 2 <= size.height - 60)
+            #expect(layout.center.y == (size.height + layout.headerHeight - 60) / 2)
+        }
+    }
+
     @Test func adaptiveMapZoomAndContinuousRows() {
         let size = CGSize(width: 900, height: 600)
         let small = DiagramLayout(size: size, rows: 4, camera: nil)

@@ -10,6 +10,7 @@ import SwiftUI
 /// The diagram represents configuration. Lines have no activity animation or traffic weight.
 struct ConnectionDiagram: View {
     let map: ResourceMap
+    var headerHeight: CGFloat = 0
     var focus: ((Resource.ID) -> Void)?
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -47,7 +48,7 @@ struct ConnectionDiagram: View {
     var body: some View {
         GeometryReader { proxy in
             let rows = max(map.inputs.count, map.outputs.count)
-            let base = DiagramLayout(size: proxy.size, rows: rows, camera: camera, offsets: offsets)
+            let base = DiagramLayout(size: proxy.size, rows: rows, camera: camera, offsets: offsets, headerHeight: headerHeight)
             let layout = preview(base)
             DiagramViewport(camera: layout.camera) { frame in
                 var current = layout
@@ -67,15 +68,17 @@ struct ConnectionDiagram: View {
             .simultaneousGesture(MagnifyGesture()
                 .updating($pinch) { value, state, _ in state = value }
                 .onEnded { camera = magnified(base, $0) })
-            .overlay(alignment: .bottomTrailing) { controls(base).padding(14) }
-            .overlay(alignment: .bottomLeading) {
-                if let selected {
-                    selectionInfo(selected).padding(14).padding(.trailing, offsets.isEmpty ? 170 : 208)
+            .overlay(alignment: .bottom) {
+                HStack(spacing: 8) {
+                    if let selected { selectionInfo(selected, compact: proxy.size.width < 440) }
+                    Spacer(minLength: 0)
+                    controls(base).fixedSize()
                 }
+                .padding(10)
             }
             .overlay(alignment: .topTrailing) {
                 if !map.unavailable.isEmpty {
-                    Text("Partial Coverage").foregroundStyle(.secondary).padding(12)
+                    Text("Partial Coverage").foregroundStyle(.secondary).padding(12).padding(.top, headerHeight)
                         .help(map.unavailable.joined(separator: ", "))
                 }
             }
@@ -170,42 +173,56 @@ struct ConnectionDiagram: View {
             next.scale(to: target, around: .zero, minimum: layout.minimum)
             change(to: next)
         }
-        return HStack(spacing: 10) {
-            Button("Zoom Out", systemImage: "minus") { step(0.8) }
-                .disabled(bounded.zoom <= layout.minimum).help("Zoom Out")
+        return HStack(spacing: 0) {
+            control("Zoom Out", symbol: "minus") { step(0.8) }
+                .disabled(bounded.zoom <= layout.minimum)
             Button { change(to: .actualSize) } label: {
-                Text(displayedZoom < 0.01 ? "<1%" : displayedZoom.formatted(.percent.precision(.fractionLength(0)))).monospacedDigit()
-            }.help("Actual Size")
-            Button("Zoom In", systemImage: "plus") { step(1.25) }
-                .disabled(bounded.zoom >= DiagramCamera.maximumZoom).help("Zoom In")
+                Text(displayedZoom < 0.01 ? "<1%" : displayedZoom.formatted(.percent.precision(.fractionLength(0))))
+                    .monospacedDigit().frame(minWidth: 48, minHeight: 36).contentShape(Rectangle())
+            }
+            .help("Actual Size")
+            control("Zoom In", symbol: "plus") { step(1.25) }
+                .disabled(bounded.zoom >= DiagramCamera.maximumZoom)
             Divider().frame(height: 16)
-            Button("Fit to View", systemImage: "arrow.up.left.and.arrow.down.right") {
+            control("Fit to View", symbol: "viewfinder") {
                 let columns = [true, false].map { DiagramColumn(map, input: $0, layout: layout) }
                 change(to: layout.fitted(to: columns))
-            }.help("Fit to View")
+            }
             if !offsets.isEmpty {
-                Button("Reset Layout", systemImage: "arrow.counterclockwise") { resetLayout(animated: true) }
-                    .help("Reset Layout")
+                control("Reset Layout", symbol: "arrow.counterclockwise") { resetLayout(animated: true) }
             }
         }
-        .buttonStyle(.borderless).labelStyle(.iconOnly)
-        .padding(.horizontal, 14).frame(height: 34)
+        .buttonStyle(.plain)
+        .padding(.horizontal, 4)
         .diagramSurface(Capsule(), opaque: opaque)
     }
 
-    private func selectionInfo(_ item: MapEndpoint) -> some View {
-        HStack(spacing: 10) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(selectionTitle(item)).lineLimit(1).truncationMode(.middle)
-                Text(item.detail).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+    private func control(_ title: LocalizedStringKey, symbol: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol).fontWeight(.medium)
+                .frame(width: 36, height: 36).contentShape(Rectangle())
+        }
+        .accessibilityLabel(Text(title))
+        .help(Text(title))
+    }
+
+    private func selectionInfo(_ item: MapEndpoint, compact: Bool) -> some View {
+        HStack(spacing: 0) {
+            if !compact {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(selectionTitle(item)).lineLimit(1).truncationMode(.middle)
+                    Text(item.detail).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                }
+                .padding(.leading, 12).padding(.trailing, 6)
             }
             if let id = item.resource, let focus {
-                Button("Focus") { focus(id) }
+                if compact { control("Focus", symbol: "scope") { focus(id) } }
+                else { Button("Focus") { focus(id) }.buttonStyle(.bordered) }
             }
-            Button("Clear Selection", systemImage: "xmark") { order.selected = nil }
-                .buttonStyle(.borderless).labelStyle(.iconOnly)
+            control("Clear Selection", symbol: "xmark") { order.selected = nil }
         }
-        .padding(.horizontal, 14).padding(.vertical, 8)
+        .buttonStyle(.plain)
+        .padding(.vertical, 2)
         .diagramSurface(RoundedRectangle(cornerRadius: 16), opaque: opaque)
         .help(selectionTitle(item) + " · " + item.detail)
     }

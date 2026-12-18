@@ -43,7 +43,7 @@ struct ToolbarSelectionMenu<Content: View>: View {
 
 struct AccountsView: View {
     @Environment(CloudflareAuthManager.self) private var auth
-    let section: Workspace
+    @Binding var section: Workspace
     @State private var selected: String?
     @State private var store = ResourceStore()
 
@@ -52,19 +52,10 @@ struct AccountsView: View {
             if let notice = auth.sessionNotice { Text(notice).padding() }
             if let error = auth.accountError { Text(error).foregroundStyle(.secondary).padding() }
             if let account = auth.accounts.first(where: { $0.id == selected }) ?? auth.accounts.first {
-                Group {
-                    switch section {
-                    case .tunnels:
-                        TunnelsView(account: account).id(account.id)
-                    case .map:
-                        ResourceMapView(account: account, store: store).id(account.id)
-                    case .resources:
-                        ResourceWorkspace(account: account.id, store: store, remember: true, access: auth) { id in
-                            try await auth.makeAPIClient().inventory(account: id, name: account.name, preview: store.preview(for: id))
-                        }
-                        .id(account.id)
-                    }
+                ResourceWorkspace(account: account.id, store: store, section: $section, remember: true, access: auth) { id in
+                    try await auth.makeAPIClient().inventory(account: id, name: account.name, preview: store.preview(for: id))
                 }
+                .id(account.id)
                 .toolbar {
                     ToolbarItem(id: "account", placement: .navigation) {
                         ToolbarSelectionMenu(title: Text(account.name)) {
@@ -78,14 +69,18 @@ struct AccountsView: View {
                     }
                     .toolbarControlMargins()
                 }
-            } else if section != .resources {
-                TunnelsView(account: nil, mapOnly: section == .map).id(section)
-            } else if auth.isLoadingAccounts {
-                ProgressView("Loading accounts")
             } else {
-                ContentUnavailableView("No Accounts Available", systemImage: "cloud",
-                                       description: Text("Check your Cloudflare access and refresh accounts."))
-                HStack { accountActions }.padding()
+                WorkspaceNavigation(section: $section) {
+                    if auth.isLoadingAccounts {
+                        ProgressView("Loading accounts")
+                    } else {
+                        VStack {
+                            ContentUnavailableView("No Accounts Available", systemImage: "cloud",
+                                                   description: Text("Check your Cloudflare access and refresh accounts."))
+                            HStack { accountActions }.padding()
+                        }
+                    }
+                }
             }
         }
         .onChange(of: auth.accounts, initial: true) {
