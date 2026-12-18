@@ -27,6 +27,37 @@
           ]
         },
         {
+          "image-name" : "Glass-Highlights.svg",
+          "name" : "Glass Highlights",
+          "glass" : false,
+          "opacity-specializations" : [
+            {
+              "value" : 0.86
+            },
+            {
+              "appearance" : "dark",
+              "value" : 0.58
+            },
+            {
+              "appearance" : "tinted",
+              "value" : 0.12
+            }
+          ],
+          "fill-specializations" : [
+            {
+              "value" : "automatic"
+            },
+            {
+              "appearance" : "dark",
+              "value" : "automatic"
+            },
+            {
+              "appearance" : "tinted",
+              "value" : "automatic"
+            }
+          ]
+        },
+        {
           "image-name" : "Alpha-Glass.svg",
           "name" : "Red Glass",
           "glass" : true,
@@ -48,33 +79,43 @@
                 "solid" : "extended-srgb:0.77500,0.77500,0.77500,1.00000"
               }
             }
-          ]
+          ],
+          "opacity" : 0.78
         }
       ],
       "name" : "Alpha Badge",
       "refractivity" : {
-        "depth" : 0.25,
+        "depth" : 0.16,
         "enabled" : true,
-        "strength" : 0.38
+        "strength" : 0.19
       },
-      "blur-material" : 0.1,
+      "blur-material" : 0.12,
       "shadow" : {
         "kind" : "neutral",
-        "opacity" : 0.38
+        "opacity" : 0.34
       },
       "translucency" : {
         "enabled" : true,
-        "value" : 0.5
+        "value" : 0.38
       },
       "specular" : "inside",
       "position-specializations" : [
         {
+          "value" : {
+            "scale" : 1.2,
+            "translation-in-points" : [
+              -72,
+              -69
+            ]
+          }
+        },
+        {
           "idiom" : "watchOS",
           "value" : {
-            "scale" : 1,
+            "scale" : 1.2,
             "translation-in-points" : [
-              24,
-              -24
+              -48,
+              -93
             ]
           }
         }
@@ -131,12 +172,21 @@
       "name" : "Foreground — face and gold cloud",
       "position-specializations" : [
         {
+          "value" : {
+            "scale" : 1,
+            "translation-in-points" : [
+              -10,
+              -40
+            ]
+          }
+        },
+        {
           "idiom" : "watchOS",
           "value" : {
             "scale" : 1,
             "translation-in-points" : [
-              24,
-              -24
+              14,
+              -64
             ]
           }
         }
@@ -241,12 +291,21 @@
       "name" : "Middle — orange cloud with transparency gradient",
       "position-specializations" : [
         {
+          "value" : {
+            "scale" : 1,
+            "translation-in-points" : [
+              -10,
+              -40
+            ]
+          }
+        },
+        {
           "idiom" : "watchOS",
           "value" : {
             "scale" : 1,
             "translation-in-points" : [
-              24,
-              -24
+              14,
+              -64
             ]
           }
         }
@@ -368,12 +427,21 @@
       ],
       "position-specializations" : [
         {
+          "value" : {
+            "scale" : 1,
+            "translation-in-points" : [
+              0,
+              -66
+            ]
+          }
+        },
+        {
           "idiom" : "watchOS",
           "value" : {
             "scale" : 1,
             "translation-in-points" : [
               24,
-              -24
+              -90
             ]
           }
         }
