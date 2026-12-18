@@ -728,19 +728,83 @@ struct CloudflareAuthManagerTests {
         #expect(requests.allSatisfy { $0.httpMethod == "GET" })
     }
 
+    @Test func routeResetSendsAndVerifiesTheDefaultNetwork() async throws {
+        let id = UUID().uuidString
+        let original = UUID().uuidString.lowercased()
+        let preferred = UUID().uuidString.lowercased()
+        let old = PrivateRoute(id: "route", tunnel_id: id, network: "192.0.2.0/24", virtual_network_id: original)
+        var edit = old
+        edit.virtual_network_id = nil
+        let listed = OAuthStubResponse(status: 200, body: #"{"success":true,"result":[{"id":"route","tunnel_id":"\#(id)","network":"192.0.2.0/24","virtual_network_id":"\#(original)"}]}"#)
+        let empty = OAuthStubResponse(status: 200, body: #"{"success":true,"result":[]}"#)
+        let networks = OAuthStubResponse(status: 200, body: #"{"success":true,"result":[{"id":"\#(preferred)","is_default_network":true}],"result_info":{"total_count":8}}"#)
+        func saved(_ network: String) -> OAuthStubResponse {
+            OAuthStubResponse(status: 200, body: #"{"success":true,"result":{"id":"route","tunnel_id":"\#(id)","network":"192.0.2.0/24","virtual_network_id":"\#(network)"}}"#)
+        }
+        let fixture = makeFixture(token: token(), responses: [
+            .accounts, listed, empty, networks, saved(preferred),
+            listed, empty, networks, saved(original), listed, empty, empty,
+        ])
+        await fixture.manager.restore()
+        let api = TunnelAPI(client: fixture.manager.makeAPIClient(), account: "account-one")
+        try await api.write(edit, replacing: old, remove: false)
+        let requests = await fixture.server.requests
+        let query = try #require(requests.first { $0.url?.lastPathComponent == "virtual_networks" }?.url?.query)
+        #expect(query.contains("is_default_network=true"))
+        #expect(query.contains("is_deleted=false"))
+        let patch = try #require(requests.last)
+        #expect(patch.httpMethod == "PATCH")
+        let payload = try JSONDecoder().decode(PrivateRoute.self, from: #require(patch.httpBody))
+        #expect(payload.virtual_network_id == preferred)
+        await #expect(throws: TunnelProblem.unconfirmed) { try await api.write(edit, replacing: old, remove: false) }
+        await #expect(throws: TunnelProblem.self) { try await api.write(edit, replacing: old, remove: false) }
+        #expect(await fixture.server.requests.last?.httpMethod == "GET")
+    }
+
+    @Test func tunnelDeletionRechecksDedicatedConnectorList() async throws {
+        let id = UUID().uuidString
+        let row = NamedTunnel(id: id, name: "Demo", status: "inactive")
+        let lookup = OAuthStubResponse(status: 200, body: #"{"success":true,"result":{"id":"\#(id)","name":"Demo","status":"inactive"}}"#)
+        let empty = OAuthStubResponse(status: 200, body: #"{"success":true,"result":[]}"#)
+        let connected = OAuthStubResponse(status: 200, body: #"{"success":true,"result":[{"id":"one","conns":[{"colo_name":"SFO"},{"colo_name":"DFW"},{"colo_name":"SFO"}]},{"id":"two","conns":[]}]}"#)
+        let fixture = makeFixture(token: token(), responses: [
+            .accounts, connected, lookup, empty, empty, empty,
+            lookup, empty, empty, connected,
+            lookup, empty, empty, .init(status: 403, body: "{}"),
+        ])
+        await fixture.manager.restore()
+        let api = TunnelAPI(client: fixture.manager.makeAPIClient(), account: "account-one")
+        let preview = try await api.connectors(id)
+        #expect(preview.map(\.id) == ["one", "two"])
+        #expect(preview.first?.locations == ["DFW", "SFO"])
+        await #expect(throws: TunnelProblem.changed) {
+            try await api.delete(row, confirmation: "Demo", connectors: preview, routes: [], config: nil)
+        }
+        await #expect(throws: TunnelProblem("Stop active connectors before deleting this tunnel.")) {
+            try await api.delete(row, confirmation: "Demo", connectors: preview, routes: [], config: nil)
+        }
+        await #expect(throws: CloudflareAPIError.forbidden) {
+            try await api.delete(row, confirmation: "Demo", connectors: [], routes: [], config: nil)
+        }
+        let requests = await fixture.server.requests
+        #expect(requests.filter { $0.url?.path.hasSuffix("/accounts/account-one/cfd_tunnel/\(id)/connections") == true }.count == 4)
+        #expect(requests.allSatisfy { $0.httpMethod == "GET" })
+    }
+
     @Test func tunnelDeleteRequiresMatchingNameAndAllowsJSONResponse() async throws {
         let id = UUID().uuidString
         let row = NamedTunnel(id: id, name: "Demo", status: "inactive")
         let lookup = OAuthStubResponse(status: 200, body: #"{"success":true,"result":{"id":"\#(id)","name":"Demo","status":"inactive"}}"#)
         let empty = OAuthStubResponse(status: 200, body: #"{"success":true,"result":[],"result_info":{"page":1,"total_count":8}}"#)
-        let fixture = makeFixture(token: token(), responses: [.accounts, lookup, empty, empty, lookup])
+        let disconnected = OAuthStubResponse(status: 200, body: #"{"success":true,"result":[]}"#)
+        let fixture = makeFixture(token: token(), responses: [.accounts, lookup, empty, empty, disconnected, lookup])
         await fixture.manager.restore()
         let api = TunnelAPI(client: fixture.manager.makeAPIClient(), account: "account-one")
         await #expect(throws: TunnelProblem.invalid) {
-            try await api.delete(row, confirmation: "demo", routes: [], config: nil)
+            try await api.delete(row, confirmation: "demo", connectors: [], routes: [], config: nil)
         }
         #expect(await fixture.server.requests.count == 1)
-        try await api.delete(row, confirmation: "Demo", routes: [], config: nil)
+        try await api.delete(row, confirmation: "Demo", connectors: [], routes: [], config: nil)
         #expect(await fixture.server.requests.last?.httpMethod == "DELETE")
     }
 

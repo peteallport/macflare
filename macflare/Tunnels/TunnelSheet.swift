@@ -20,6 +20,7 @@ struct TunnelSheet: View {
     @State private var audience = ""
     @State private var origin = "http://localhost:3000"
     @State private var routes = [PrivateRoute]()
+    @State private var connectors = [TunnelConnector]()
     @State private var selection: String?
     @State private var target = ""
     @State private var network = false
@@ -211,7 +212,10 @@ struct TunnelSheet: View {
                         Text(comment)
                     case let .delete(row):
                         Text("\(row.name) · \(row.status ?? "Unknown")").bold()
-                        ForEach(row.connectors.sorted(), id: \.self) { Text("Connector \($0)") }
+                        LabeledContent("Connectors", value: String(connectors.count))
+                        ForEach(connectors) { connector in
+                            Text(([connector.id] + connector.locations).joined(separator: " · "))
+                        }
                         ForEach(base.hosts.sorted(), id: \.self) { Text($0) }
                         ForEach(routes) { Text($0.target) }
                         if !row.remote { Text("Deletion leaves local configuration files on each Mac.") }
@@ -329,7 +333,9 @@ struct TunnelSheet: View {
             }
         case let .config(row), let .delete(row):
             guard let api else { throw TunnelProblem.invalid }
-            if deleting == nil {
+            if deleting != nil {
+                connectors = try await api.connectors(row.id)
+            } else {
                 try reconcile(await api.config(row.id))
                 guard latest == nil else { return }
             }
@@ -442,7 +448,8 @@ struct TunnelSheet: View {
                 confirmation = ""
                 throw TunnelProblem.changed
             }
-            try await writer.delete(row, confirmation: confirmation, routes: routes, config: row.remote ? base : nil)
+            try await writer.delete(row, confirmation: confirmation, connectors: connectors,
+                                    routes: routes, config: row.remote ? base : nil)
         case let .routes(row):
             let route = PrivateRoute(id: selection, tunnel_id: row.id, hostname: network ? nil : target,
                                      network: network ? target : nil,

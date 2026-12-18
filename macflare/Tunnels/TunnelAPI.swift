@@ -14,15 +14,19 @@ struct NamedTunnel: Codable, Identifiable, Equatable, Sendable {
     var config_src: String?
     var remote_config: Bool?
     var account_tag: String?
-    var connections: [Connection]?
 
-    struct Connection: Codable, Equatable, Sendable {
-        let client_id: String?
+    var remote: Bool { config_src == "cloudflare" || remote_config == true }
+}
+
+struct TunnelConnector: Identifiable, Decodable, Sendable {
+    let id: String
+    let conns: [Connection]?
+
+    struct Connection: Decodable, Sendable {
         let colo_name: String?
     }
 
-    var remote: Bool { config_src == "cloudflare" || remote_config == true }
-    var connectors: Set<String> { Set((connections ?? []).compactMap(\.client_id)) }
+    var locations: [String] { Set((conns ?? []).compactMap(\.colo_name)).sorted() }
 }
 
 struct PrivateRoute: Codable, Identifiable, Equatable, Sendable {
@@ -111,7 +115,7 @@ struct TunnelAPI {
             guard info?.page == nil || info?.page == page,
                   response.result.allSatisfy({ seen.insert($0.id).inserted }) else { throw TunnelProblem.unconfirmed }
             rows += response.result
-            // Both private route endpoints report account-wide totals even when filtered by tunnel.
+            // Private routes and virtual networks report account-wide totals even when filtered.
             if totalIncludesUnmatched {
                 if response.result.isEmpty { return rows }
                 if let pages = info?.total_pages {
@@ -162,6 +166,14 @@ struct TunnelAPI {
         return row
     }
 
+    func connectors(_ id: String) async throws -> [TunnelConnector] {
+        let response = try await request(path(id) + "/connections", as: [TunnelConnector].self)
+        let rows = response.result
+        guard rows.allSatisfy({ !$0.id.isEmpty }), Set(rows.map(\.id)).count == rows.count,
+              (response.result_info?.total_pages ?? 1) <= 1 else { throw TunnelProblem.unconfirmed }
+        return rows.sorted { $0.id < $1.id }
+    }
+
     func rename(_ original: NamedTunnel, to name: String) async throws {
         guard try await tunnel(original.id).name == original.name else { throw TunnelProblem.changed }
         let updated = try await request(path(original.id), "PATCH", body: ["name": name], as: NamedTunnel.self).result
@@ -196,6 +208,19 @@ struct TunnelAPI {
         return rows
     }
 
+    private func defaultNetworkID() async throws -> String {
+        struct Network: Decodable, Identifiable {
+            let id: UUID
+            let is_default_network: Bool
+        }
+        let networks = try await list(root + "/teamnet/virtual_networks", ["is_default_network": "true", "is_deleted": "false"],
+                                      as: Network.self, totalIncludesUnmatched: true)
+        guard networks.count == 1, let network = networks.first, network.is_default_network else {
+            throw TunnelProblem("Couldn’t identify the default virtual network.")
+        }
+        return network.id.uuidString.lowercased()
+    }
+
     func write(_ route: PrivateRoute, replacing old: PrivateRoute?, remove: Bool) async throws {
         var endpoint = root + "/" + route.path
         if let old {
@@ -210,19 +235,28 @@ struct TunnelAPI {
         if remove {
             _ = try await request(endpoint, "DELETE", as: TunnelValue.self)
         } else {
+            // Omitting this field on PATCH preserves the previous network.
+            if old != nil, body.network != nil, body.virtual_network_id == nil {
+                body.virtual_network_id = try await defaultNetworkID()
+            }
             let saved = try await request(endpoint, old == nil ? "POST" : "PATCH", body: body, as: PrivateRoute.self).result
             guard saved.target == route.target, saved.tunnel_id == route.tunnel_id else { throw TunnelProblem.unconfirmed }
+            if let network = body.virtual_network_id, saved.virtual_network_id?.lowercased() != network.lowercased() {
+                throw TunnelProblem.unconfirmed
+            }
         }
     }
 
-    func delete(_ original: NamedTunnel, confirmation: String, routes expected: [PrivateRoute],
+    func delete(_ original: NamedTunnel, confirmation: String, connectors expectedConnectors: [TunnelConnector], routes expected: [PrivateRoute],
                 config expectedConfig: TunnelValue?) async throws {
         guard confirmation == original.name, !confirmation.isEmpty else { throw TunnelProblem.invalid }
         let latest = try await tunnel(original.id)
-        guard latest.name == original.name, latest.connectors == original.connectors,
+        guard latest.name == original.name,
               try await routes(original.id) == expected else { throw TunnelProblem.changed }
         if let expectedConfig, try await config(original.id) != expectedConfig { throw TunnelProblem.changed }
-        guard latest.connections?.isEmpty != false, latest.status != "healthy", latest.status != "degraded"
+        let current = try await connectors(original.id)
+        guard Set(current.map(\.id)) == Set(expectedConnectors.map(\.id)) else { throw TunnelProblem.changed }
+        guard current.isEmpty, latest.status != "healthy", latest.status != "degraded"
         else { throw TunnelProblem("Stop active connectors before deleting this tunnel.") }
         let removed = try await request(path(original.id), "DELETE", as: TunnelValue.self).result
         guard removed["id"]?.text == original.id else { throw TunnelProblem.unconfirmed }

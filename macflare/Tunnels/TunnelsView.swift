@@ -270,13 +270,8 @@ struct TunnelsView: View {
                 Section("Cloudflare") {
                     LabeledContent("Status", value: tunnel.status?.capitalized ?? "Unknown")
                     LabeledContent("Configuration", value: tunnel.remote ? "Cloudflare" : "Local")
-                    if let connections = tunnel.connections {
-                        LabeledContent("Connectors", value: String(tunnel.connectors.count))
-                        ForEach(tunnel.connectors.sorted(), id: \.self) { id in
-                            let sites = Set(connections.filter { $0.client_id == id }.compactMap(\.colo_name))
-                            Text("\(id.prefix(8)) · \(sites.sorted().joined(separator: ", "))").font(.caption)
-                        }
-                    }
+                    ConnectorSummary(id: tunnel.id, account: account, fixture: fixture, revision: refreshID)
+                        .id(tunnel.id)
                     Button("Rename…") { action = .rename(tunnel) }
                     if tunnel.remote { Button("Edit Configuration…") { action = .config(tunnel) } }
                     Button("Private Routes…") { action = .routes(tunnel) }
@@ -364,8 +359,7 @@ struct TunnelsView: View {
     private func load() async {
         if fixture {
             named = [
-                NamedTunnel(id: "sample", name: "Development", status: "healthy", config_src: "cloudflare",
-                            connections: [.init(client_id: "demo-west", colo_name: "SFO")]),
+                NamedTunnel(id: "sample", name: "Development", status: "healthy", config_src: "cloudflare"),
                 NamedTunnel(id: "docs", name: "Documentation", status: "healthy", config_src: "cloudflare"),
                 NamedTunnel(id: "preview", name: "Preview", status: "inactive", config_src: "local"),
                 NamedTunnel(id: "staging", name: "Staging", status: "degraded", config_src: "cloudflare"),
@@ -404,6 +398,46 @@ struct TunnelsView: View {
             diagnostics = results
             busy = false
             try? await Task.sleep(for: .seconds(active.isEmpty ? 15 : 3))
+        }
+    }
+}
+
+/// Fetch details for the selected tunnel without issuing one request per inventory row.
+private struct ConnectorSummary: View {
+    let id: String
+    let account: CloudflareAccount?
+    let fixture: Bool
+    let revision: UUID
+    @Environment(CloudflareAuthManager.self) private var auth
+    @State private var connectors: [TunnelConnector]?
+    @State private var failed = false
+
+    var body: some View {
+        Group {
+            if let connectors {
+                LabeledContent("Connectors", value: String(connectors.count))
+                ForEach(connectors) { connector in
+                    Text(([String(connector.id.prefix(8))] + connector.locations).joined(separator: " · "))
+                        .font(.caption).help(connector.id)
+                }
+            } else {
+                LabeledContent("Connectors", value: failed ? "Unavailable" : "Loading…")
+            }
+        }
+        .task(id: revision) {
+            connectors = nil
+            failed = false
+            if fixture {
+                connectors = id == "sample" ? [.init(id: "demo-west", conns: [.init(colo_name: "SFO")])] : []
+                return
+            }
+            guard let account else { failed = true; return }
+            do {
+                let result = try await TunnelAPI(client: auth.makeAPIClient(), account: account.id).connectors(id)
+                if !Task.isCancelled { connectors = result }
+            } catch {
+                if !Task.isCancelled { failed = true }
+            }
         }
     }
 }
