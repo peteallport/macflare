@@ -4,9 +4,82 @@
     "specular-location"
   ],
   "fill" : {
-    "automatic-gradient" : "extended-srgb:0.12941,0.24314,0.38431,1.00000"
+    "automatic-gradient" : "extended-srgb:0.96078,0.95294,0.93333,1.00000"
   },
   "groups" : [
+    {
+      "layers" : [
+        {
+          "image-name" : "Alpha.svg",
+          "name" : "Alpha",
+          "glass" : false,
+          "fill-specializations" : [
+            {
+              "appearance" : "dark",
+              "value" : {
+                "solid" : "extended-srgb:1.00000,1.00000,1.00000,1.00000"
+              }
+            },
+            {
+              "appearance" : "tinted",
+              "value" : "system-dark"
+            }
+          ]
+        },
+        {
+          "image-name" : "Alpha-Glass.svg",
+          "name" : "Red Glass",
+          "glass" : true,
+          "fill-specializations" : [
+            {
+              "value" : {
+                "solid" : "extended-srgb:1.00000,0.10588,0.14510,1.00000"
+              }
+            },
+            {
+              "appearance" : "dark",
+              "value" : {
+                "solid" : "extended-srgb:0.81000,0.05000,0.10000,1.00000"
+              }
+            },
+            {
+              "appearance" : "tinted",
+              "value" : {
+                "solid" : "extended-srgb:0.77500,0.77500,0.77500,1.00000"
+              }
+            }
+          ]
+        }
+      ],
+      "name" : "Alpha Badge",
+      "refractivity" : {
+        "depth" : 0.25,
+        "enabled" : true,
+        "strength" : 0.38
+      },
+      "blur-material" : 0.1,
+      "shadow" : {
+        "kind" : "neutral",
+        "opacity" : 0.38
+      },
+      "translucency" : {
+        "enabled" : true,
+        "value" : 0.5
+      },
+      "specular" : "inside",
+      "position-specializations" : [
+        {
+          "idiom" : "watchOS",
+          "value" : {
+            "scale" : 1,
+            "translation-in-points" : [
+              24,
+              -24
+            ]
+          }
+        }
+      ]
+    },
     {
       "layers" : [
         {
@@ -30,37 +103,7 @@
           "glass" : false,
           "image-name" : "03-Flare-Eyes.svg",
           "name" : "03-Flare-Eyes"
-        }
-      ],
-      "name" : "Face — flare eyes and thin smile",
-      "position-specializations" : [
-        {
-          "idiom" : "watchOS",
-          "value" : {
-            "scale" : 1,
-            "translation-in-points" : [
-              24,
-              -24
-            ]
-          }
-        }
-      ],
-      "refractivity" : {
-        "depth" : 0,
-        "enabled" : false,
-        "strength" : 0
-      },
-      "shadow" : {
-        "kind" : "neutral",
-        "opacity" : 0
-      },
-      "translucency" : {
-        "enabled" : false,
-        "value" : 0
-      }
-    },
-    {
-      "layers" : [
+        },
         {
           "fill-specializations" : [
             {
@@ -85,7 +128,7 @@
           "name" : "02-Gold-Cloud"
         }
       ],
-      "name" : "Foreground — inset gold cloud",
+      "name" : "Foreground — face and gold cloud",
       "position-specializations" : [
         {
           "idiom" : "watchOS",

@@ -10,6 +10,16 @@ import SwiftData
 import Testing
 @testable import MacflareKit
 
+@Test("The Community app keeps the Macflare name and identifies its edition in diagnostics")
+func communityIdentity() {
+    let info = Bundle.main.infoDictionary
+    #expect(info?["CFBundleDisplayName"] as? String == "Macflare")
+    #expect(info?["CFBundleName"] as? String == "Macflare")
+    #expect(info?["CFBundleIconName"] as? String == "Community")
+    #expect(DiagnosticsReport().summary.contains { $0.value == CommunityScene.editionName })
+    #expect(!DiagnosticsReport(bundle: Bundle(for: NSObject.self)).summary.contains { $0.value == CommunityScene.editionName })
+}
+
 @MainActor
 struct ItemPersistenceTests {
     @Test("Saved items can be fetched, updated, and deleted in independent contexts")
