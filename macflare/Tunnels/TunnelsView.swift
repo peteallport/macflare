@@ -75,8 +75,8 @@ struct TunnelsView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            controls
-            if !fixture && !runner.available {
+            if !mapOnly && !showingMap { controls }
+            if !fixture && !runner.available && !mapOnly && !showingMap {
                 Text("This build omits cloudflared. Use the packaged build to run connectors.")
                     .foregroundStyle(.secondary).padding(.bottom, 8)
             }
@@ -87,10 +87,10 @@ struct TunnelsView: View {
                     Button("Dismiss") { self.message = nil }
                 }.padding(.horizontal).padding(.bottom, 8)
             }
-            Divider()
             if mapOnly || showingMap {
                 tunnelMap
             } else {
+                Divider()
                 HSplitView {
                     table.frame(minWidth: 420)
                     if let row = rows.first(where: { $0.id == selected }) {
@@ -129,14 +129,7 @@ struct TunnelsView: View {
             Spacer()
             if partial || accountPartial {
                 Text("Partial Coverage").foregroundStyle(.secondary)
-                Menu("Grant Access") {
-                    Button("Choose Configuration Folder…", action: chooseFolder)
-                    if let account {
-                        Button("Update Cloudflare Access…") {
-                            run { _ = try await auth.tunnelAPI(account.id, requiring: ["argotunnel.read"]) }
-                        }
-                    }
-                }.fixedSize()
+                accessMenu.fixedSize()
             }
             if !fixture, !auth.state.isSignedIn {
                 Button("Sign In") { Task { await auth.signIn() } }.disabled(!auth.hasRegistration)
@@ -151,31 +144,48 @@ struct TunnelsView: View {
             }
             Button("Refresh", systemImage: "arrow.clockwise", action: refresh)
                 .labelStyle(.iconOnly).disabled(busy)
-            Menu {
-                Button("Quick Tunnel…") { action = .quick }.disabled(!runner.available)
-                Button("Named Tunnel…") { action = .create }.disabled(account == nil)
-                Button("Connect With Token…") { action = .connect }.disabled(!runner.available)
-                Divider()
-                Button("Choose Configuration Folder…", action: chooseFolder)
-                Button("Check Local Metrics Port…") { editingPort = true }
-            } label: {
-                Label("New Tunnel", systemImage: "plus")
-            }
-            .menuStyle(.button).fixedSize().disabled(fixture || busy)
+            createMenu
         }
         .padding(12)
     }
 
+    private var accessMenu: some View {
+        Menu("Grant Access") {
+            Button("Choose Configuration Folder…", action: chooseFolder)
+            if let account {
+                Button("Update Cloudflare Access…") {
+                    run { _ = try await auth.tunnelAPI(account.id, requiring: ["argotunnel.read"]) }
+                }
+            }
+        }
+    }
+
+    private var createMenu: some View {
+        Menu {
+            Button("Quick Tunnel…") { action = .quick }.disabled(!runner.available)
+            Button("Named Tunnel…") { action = .create }.disabled(account == nil)
+            Button("Connect With Token…") { action = .connect }.disabled(!runner.available)
+            Divider()
+            Button("Choose Configuration Folder…", action: chooseFolder)
+            Button("Check Local Metrics Port…") { editingPort = true }
+        } label: {
+            Label("New Tunnel", systemImage: "plus")
+        }
+        .menuStyle(.button).fixedSize().disabled(fixture || busy)
+    }
+
     private var tunnelMap: some View {
         let items = rows
-        return HSplitView {
+        return NavigationSplitView {
             List(items, selection: $selected) { row in
                 HStack(spacing: 6) {
                     Image(systemName: row.quick == nil ? "network" : "bolt").foregroundStyle(.secondary).frame(width: 18)
                     Text(row.title).lineLimit(1).truncationMode(.middle)
                 }.help(row.title).tag(row.id)
             }
-            .listStyle(.inset).frame(minWidth: 155, idealWidth: 195, maxWidth: 280)
+            .listStyle(.sidebar)
+            .navigationSplitViewColumnWidth(min: 155, ideal: 220, max: 360)
+        } detail: {
             Group {
                 if let row = items.first(where: { $0.id == selected }) {
                     TunnelConnections(row: row, api: account.map { TunnelAPI(client: auth.makeAPIClient(), account: $0.id) },
@@ -185,8 +195,39 @@ struct TunnelsView: View {
                     ContentUnavailableView(items.isEmpty ? "No Tunnels" : "Select a Tunnel", systemImage: "network")
                 }
             }.frame(maxWidth: .infinity, maxHeight: .infinity)
+            .overlay(alignment: .topLeading) {
+                if partial || accountPartial {
+                    HStack {
+                        Text("Partial Coverage").foregroundStyle(.secondary)
+                        accessMenu
+                    }.padding(12)
+                }
+            }
+            .searchable(text: $search, placement: .toolbar, prompt: "Find Tunnels")
+            .toolbar {
+                if !mapOnly {
+                    ToolbarItem(id: "tunnel-table") {
+                        Button("Show Table", systemImage: "tablecells") { showingMap = false }.help("Show Table")
+                    }
+                }
+                ToolbarItem(id: "map-create-tunnel") { createMenu.labelStyle(.iconOnly).help("New Tunnel") }
+                ToolbarItem(id: "tunnel-map-filters") {
+                    Menu("Filters", systemImage: filter == .all ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill") {
+                        Picker("Show", selection: $filter) {
+                            ForEach(TunnelFilter.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                        }.pickerStyle(.inline)
+                        Divider()
+                        Button("Refresh Tunnels", action: refresh).keyboardShortcut("r").disabled(busy)
+                        if !fixture, !auth.state.isSignedIn {
+                            Button("Sign In") { Task { await auth.signIn() } }.disabled(!auth.hasRegistration)
+                        }
+                        if !fixture && !runner.available {
+                            Text("Use the packaged build to run connectors.")
+                        }
+                    }.help("Filter Tunnels")
+                }
+            }
         }
-        .searchable(text: $search, prompt: "Find Tunnels")
     }
 
     private var table: some View {

@@ -26,22 +26,29 @@ struct DiagramCamera: Equatable {
     }
 }
 
+enum DiagramNode: Hashable {
+    case center
+    case branch(input: Bool, index: Int)
+}
+
 struct DiagramLayout {
     static let pitch: CGFloat = 86
     let viewport: CGSize
     let width: CGFloat
     let card: CGFloat
     let fit: CGFloat
-    let camera: DiagramCamera
+    var camera: DiagramCamera
+    var offsets: [DiagramNode: CGSize] = [:]
 
-    init(size: CGSize, rows: Int, camera: DiagramCamera?) {
+    init(size: CGSize, rows: Int, camera: DiagramCamera?, offsets: [DiagramNode: CGSize] = [:]) {
+        self.offsets = offsets
         viewport = size
         // Leave clearance for the floating controls when fitting the diagram.
         let available = max(1, size.height - 60)
-        width = max(590, size.width / 1.25)
-        card = min(238, width * 0.265)
+        width = min(860, max(650, size.width / 1.25))
+        card = (width - 164) / 3
         let height = max(154, CGFloat(rows) * Self.pitch + 20)
-        fit = min(max(1, size.width) / width, available / height)
+        fit = min(1.25, max(1, size.width) / width, available / height)
         // Large maps open at a readable scale. Fit can still show the whole map.
         self.camera = camera ?? DiagramCamera(zoom: max(0.875, fit))
     }
@@ -50,28 +57,59 @@ struct DiagramLayout {
     var minimum: CGFloat { min(0.5, fit) }
     var zoom: CGFloat { camera.zoom }
     var origin: CGPoint { CGPoint(x: viewport.width / 2, y: (viewport.height - 60) / 2) }
-    var center: CGPoint { CGPoint(x: origin.x + camera.pan.width, y: origin.y + camera.pan.height) }
+    var gridOrigin: CGPoint { CGPoint(x: origin.x + camera.pan.width, y: origin.y + camera.pan.height) }
+    var center: CGPoint { translated(gridOrigin, by: .center) }
+    var gridSpacing: CGFloat { 20 * zoom }
     var column: CGFloat { (width / 2 - 16 - card / 2) * zoom }
 
     func position(_ index: Int, rows: Int, input: Bool) -> CGPoint {
         let offset = CGFloat(index) - CGFloat(rows - 1) / 2
-        return CGPoint(x: center.x + (input ? -column : column), y: center.y + offset * Self.pitch * zoom)
+        let point = CGPoint(x: gridOrigin.x + (input ? -column : column), y: gridOrigin.y + offset * Self.pitch * zoom)
+        return translated(point, by: .branch(input: input, index: index))
+    }
+
+    private func translated(_ point: CGPoint, by node: DiagramNode) -> CGPoint {
+        guard let delta = offsets[node] else { return point }
+        return CGPoint(x: point.x + delta.width * zoom, y: point.y + delta.height * zoom)
+    }
+
+    mutating func move(_ node: DiagramNode?, by delta: CGSize) {
+        if let node {
+            offsets[node, default: .zero].width += delta.width / zoom
+            offsets[node, default: .zero].height += delta.height / zoom
+        } else {
+            camera.move(by: delta)
+        }
     }
 
     /// Only instantiate cards near the viewport, even for zones with thousands of records.
     func visible(count: Int, rows: Int) -> Range<Int> {
-        let first = position(0, rows: rows, input: true).y
+        let first = gridOrigin.y - CGFloat(rows - 1) / 2 * Self.pitch * zoom
         let step = Self.pitch * zoom
         let start = Int(floor(-first / step))
         let end = Int(ceil((viewport.height - first) / step)) + 1
         return min(count, max(0, start)) ..< max(0, min(count, end))
     }
 
-    var gridSpacing: CGFloat {
-        var spacing = 19 * zoom
-        while spacing < 14 { spacing *= 2 }
-        while spacing > 28 { spacing /= 2 }
-        return spacing
+    func fitted(to columns: [DiagramColumn]) -> DiagramCamera {
+        guard !offsets.isEmpty else { return DiagramCamera(zoom: fit) }
+        var bounds = CGRect(origin: center, size: .zero)
+        for column in columns {
+            // Only moved nodes and the two outermost untouched rows can extend the bounds.
+            let indices = column.items.indices
+            let fixed = { (i: Int) in offsets[.branch(input: column.input, index: i)] == nil }
+            var extremes = [indices.first(where: fixed), indices.last(where: fixed)].compactMap { $0 }
+            extremes += column.moved
+            for index in extremes {
+                let point = position(index, rows: column.rows, input: column.input)
+                bounds = bounds.union(CGRect(origin: point, size: .zero))
+            }
+        }
+        let w = bounds.width / zoom + card + 32
+        let h = bounds.height / zoom + 106
+        let next = min(1.25, max(1, viewport.width) / w, max(1, viewport.height - 60) / h)
+        return DiagramCamera(zoom: next, pan: CGSize(width: (gridOrigin.x - bounds.midX) * next / zoom,
+                                                     height: (gridOrigin.y - bounds.midY) * next / zoom))
     }
 }
 

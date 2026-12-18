@@ -106,8 +106,62 @@ struct ResourceMapTests {
         let overview = DiagramLayout(size: size, rows: 1000, camera: DiagramCamera(zoom: large.fit))
         #expect(overview.overview)
         #expect(overview.visible(count: 1000, rows: 1000) == 0 ..< 1000)
-        #expect((14 ... 28).contains(overview.gridSpacing))
-        #expect((14 ... 28).contains(small.gridSpacing))
+        #expect(overview.gridSpacing == overview.zoom * 20)
+        #expect(small.gridSpacing == 25)
+    }
+
+    @Test func draggingRespectsZoomAndKeepsTheGridFixed() {
+        let size = CGSize(width: 920, height: 600)
+        var layout = DiagramLayout(size: size, rows: 3, camera: DiagramCamera(zoom: 2))
+        let origin = layout.gridOrigin
+        let start = layout.position(1, rows: 3, input: true)
+        layout.move(.branch(input: true, index: 1), by: CGSize(width: 32, height: -64))
+        #expect(layout.position(1, rows: 3, input: true) == CGPoint(x: start.x + 32, y: start.y - 64))
+        #expect(layout.center == origin)
+        layout.move(.center, by: CGSize(width: 20, height: 60))
+        #expect(layout.gridOrigin == origin)
+        #expect(layout.center == CGPoint(x: origin.x + 20, y: origin.y + 60))
+        layout.camera.scale(to: 1, around: .zero, minimum: layout.minimum)
+        #expect(layout.center == CGPoint(x: origin.x + 10, y: origin.y + 30))
+        #expect(layout.gridSpacing == 20)
+        layout.move(nil, by: CGSize(width: -10, height: -30))
+        #expect(layout.center == origin)
+        #expect(layout.gridOrigin != origin)
+        for zoom: CGFloat in [0.5, 0.875, 1, 1.5, 2, 3] {
+            layout.camera.scale(to: zoom, around: .zero, minimum: 0.5)
+            #expect(layout.gridSpacing == 20 * zoom)
+        }
+    }
+
+    @Test func connectorEndpointsFollowReversedAndVerticalCards() {
+        let center = CGPoint(x: 400, y: 300)
+        let branch = CGPoint(x: 700, y: 210)
+        let route = DiagramRoute(branch: branch, center: center, input: true, card: 200, scale: 1)
+        #expect(!route.vertical)
+        #expect(route.point(route.start.x, route.start.y) == CGPoint(x: 596, y: 210))
+        #expect(route.point(route.end.x, route.end.y) == CGPoint(x: 505, y: 300))
+        let above = DiagramRoute(branch: CGPoint(x: 400, y: 100), center: center, input: false, card: 200, scale: 1)
+        #expect(above.vertical)
+        #expect(above.point(above.start.x, above.start.y) == CGPoint(x: 400, y: 258))
+        #expect(above.point(above.end.x, above.end.y) == CGPoint(x: 400, y: 136))
+    }
+
+    @Test func fitIncludesCardsMovedOutsideTheViewport() async {
+        let map = await ResourceMap.tunnel(TunnelRow(id: "sample", named: NamedTunnel(id: "sample", name: "Test")), api: nil, fixture: true)
+        var layout = DiagramLayout(size: CGSize(width: 920, height: 600), rows: 4, camera: nil)
+        layout.move(.branch(input: false, index: 1), by: CGSize(width: 1800, height: -930))
+        layout.move(.center, by: CGSize(width: -830, height: 1400))
+        let columns = [true, false].map { DiagramColumn(map, input: $0, layout: layout) }
+        layout.camera = layout.fitted(to: columns)
+        #expect(layout.viewport.width > layout.center.x && layout.center.x > 0)
+        #expect(layout.viewport.height - 60 > layout.center.y && layout.center.y > 0)
+        for column in columns {
+            for i in column.items.indices {
+                let point = layout.position(i, rows: column.rows, input: column.input)
+                #expect(point.x + layout.card * layout.zoom / 2 <= layout.viewport.width)
+                #expect(point.y >= 31 * layout.zoom && point.y <= layout.viewport.height - 60)
+            }
+        }
     }
 
     @Test func zoomKeepsThePointerOverTheSamePointAfterPanning() {

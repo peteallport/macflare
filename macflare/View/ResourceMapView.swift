@@ -47,86 +47,96 @@ struct ResourceMapView: View {
             ?? filtered.first { $0.id.type == "worker" }
             ?? filtered.first { $0.id.type == "cloudflared_tunnel" }
             ?? filtered.first
-        VStack(spacing: 0) {
-            HStack {
-                Picker("Type", selection: $type) {
-                    Text("All Types").tag("")
-                    ForEach(types, id: \.self) { Text(Resource.title($0)).tag($0) }
-                }.labelsHidden().frame(maxWidth: 200)
-                Text("\(filtered.count) Resources").foregroundStyle(.secondary)
-                if (account != nil || fixture) && !services.isEmpty {
-                    if scanning {
-                        ProgressView(value: Double(completed), total: Double(services.count)).frame(width: 64)
-                        Button("Stop") { scanning = false }
-                    } else {
-                        Button("Find Connections") { scanning = true }
-                            .help("Read bindings for \(services.count) Workers and Pages projects in this account.")
-                            .disabled(store.refreshing)
+        let issues = store.snapshot?.issues ?? snapshot?.issues ?? []
+        NavigationSplitView {
+            List(filtered, selection: Binding(get: { focus?.id }, set: { selection = $0 })) { item in
+                HStack(spacing: 6) {
+                    Image(systemName: item.symbol).foregroundStyle(.secondary).frame(width: 18)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(item.name).lineLimit(1).truncationMode(.middle)
+                        Text(Resource.title(item.id.type)).font(.caption).foregroundStyle(.secondary)
                     }
                 }
-                Spacer()
-                if limited { Text("Rate Limit Reached") }
-                else if let error = store.failure { Text(error) }
-                if failed > 0 || !(store.snapshot?.issues ?? snapshot?.issues ?? []).isEmpty {
-                    let issues = store.snapshot?.issues ?? snapshot?.issues ?? []
-                    Text("Partial Coverage").help((issues + (failed > 0 ? ["\(failed) services unavailable"] : [])).joined(separator: "\n"))
-                }
-                if let updated {
-                    Text("Inventory \(updated, style: .relative) ago").foregroundStyle(.secondary)
-                }
-                if store.refreshing || loading != nil { ProgressView().controlSize(.small) }
-                if account != nil {
-                    Button("Refresh", systemImage: "arrow.clockwise") { revision += 1 }
-                        .labelStyle(.iconOnly).disabled(store.refreshing || scanning)
-                }
-            }.padding(.horizontal, 12).frame(height: 46)
-            Divider()
-            HSplitView {
-                List(filtered, selection: Binding(get: { focus?.id }, set: { selection = $0 })) { item in
-                    HStack(spacing: 6) {
-                        Image(systemName: item.symbol).foregroundStyle(.secondary).frame(width: 18)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(item.name).lineLimit(1).truncationMode(.middle)
-                            Text(Resource.title(item.id.type)).font(.caption).foregroundStyle(.secondary)
+                .help(item.name).padding(.vertical, 3).tag(item.id)
+            }
+            .listStyle(.sidebar)
+            .navigationSplitViewColumnWidth(min: 155, ideal: 220, max: 360)
+        } detail: {
+            Group {
+                if let focus {
+                    if let map = maps[focus.id] {
+                        ConnectionDiagram(map: map.withKnownInputs(from: maps)) { destination in
+                            type = ""
+                            search = ""
+                            selection = destination
                         }
-                    }
-                    .help(item.name).padding(.vertical, 3).tag(item.id)
-                }.listStyle(.inset).frame(minWidth: 164, idealWidth: 215, maxWidth: 255)
-                Group {
-                    if let focus {
-                        if let map = maps[focus.id] {
-                            ConnectionDiagram(map: map.withKnownInputs(from: maps)) { destination in
-                                type = ""
-                                search = ""
-                                selection = destination
-                            }
-                            .id(focus.id)
-                        } else { ProgressView() }
-                    } else if store.refreshing {
-                        ProgressView("Loading Resources")
-                    } else {
-                        ContentUnavailableView("No Resources", systemImage: "point.3.connected.trianglepath.dotted")
-                    }
+                        .id(focus.id)
+                    } else { ProgressView() }
+                } else if store.refreshing {
+                    ProgressView("Loading Resources")
+                } else {
+                    ContentUnavailableView("No Resources", systemImage: "point.3.connected.trianglepath.dotted")
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .task(id: Focus.resource(id: focus?.id, updated: updated, revision: revision)) {
-                    if mapDate != updated {
-                        maps.removeAll()
-                        mapDate = updated
-                        failed = 0
-                        limited = false
-                        scanning = false
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .task(id: Focus.resource(id: focus?.id, updated: updated, revision: revision)) {
+                if mapDate != updated {
+                    maps.removeAll()
+                    mapDate = updated
+                    failed = 0
+                    limited = false
+                    scanning = false
+                }
+                guard let focus else { loading = nil; return }
+                loading = focus.id
+                let result = await connections(focus, items: items)
+                guard !Task.isCancelled else { return }
+                maps[focus.id] = result
+                loading = nil
+            }
+            .overlay(alignment: .topLeading) {
+                VStack(alignment: .leading, spacing: 4) {
+                    if scanning {
+                        HStack {
+                            ProgressView(value: Double(completed), total: Double(max(1, services.count))).frame(width: 72)
+                            Button("Stop") { scanning = false }
+                        }
+                    } else if store.refreshing || (loading != nil && focus.flatMap({ maps[$0.id] }) != nil) {
+                        ProgressView().controlSize(.small)
                     }
-                    guard let focus else { loading = nil; return }
-                    loading = focus.id
-                    let result = await connections(focus, items: items)
-                    guard !Task.isCancelled else { return }
-                    maps[focus.id] = result
-                    loading = nil
+                    if limited { Text("Rate Limit Reached") }
+                    else if let error = store.failure { Text(error) }
+                    if failed > 0 || !issues.isEmpty {
+                        Text("Partial Coverage")
+                            .help((issues + (failed > 0 ? ["\(failed) services unavailable"] : [])).joined(separator: "\n"))
+                    }
+                }.foregroundStyle(.secondary).padding(12)
+            }
+            .searchable(text: $search, placement: .toolbar, prompt: "Search Resources")
+            .toolbar {
+                ToolbarItem(id: "map-filters") {
+                    Menu("Filters", systemImage: type.isEmpty ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill") {
+                        Picker("Resource Type", selection: $type) {
+                            Text("All Types").tag("")
+                            ForEach(types, id: \.self) { Text(Resource.title($0)).tag($0) }
+                        }
+                        Button("Clear Filters") { search = ""; type = "" }
+                            .disabled(search.isEmpty && type.isEmpty)
+                        Divider()
+                        if (account != nil || fixture) && !services.isEmpty {
+                            Button(scanning ? "Stop Finding Connections" : "Find Connections") { scanning.toggle() }
+                                .disabled(store.refreshing)
+                        }
+                        if account != nil {
+                            Button("Refresh Resources") { revision += 1 }.keyboardShortcut("r")
+                                .disabled(store.refreshing || scanning)
+                        }
+                        Text("\(filtered.count) Resources")
+                        if let updated { Text("Inventory \(updated, style: .relative) ago") }
+                    }.help("Filter Resources and Find Connections")
                 }
             }
         }
-        .searchable(text: $search, prompt: "Find Resources")
         .task(id: scanning) {
             guard scanning else { return }
             completed = 0

@@ -12,6 +12,9 @@ struct DiagramColumn {
     let rows: Int
     let input: Bool
     let visible: Range<Int>
+    let moved: [Int]
+
+    var indices: [Int] { Array(visible) + moved.filter { !visible.contains($0) } }
 
     init(_ map: ResourceMap, input: Bool, layout: DiagramLayout) {
         self.input = input
@@ -19,7 +22,12 @@ struct DiagramColumn {
         // Tunnel ingress rules appear in order before any private routes.
         let paired = !input && map.outputs.first?.pair != nil && map.inputs.first?.pair == map.outputs.first?.pair
         rows = paired ? map.inputs.count : items.count
-        visible = layout.visible(count: items.count, rows: rows)
+        let count = items.count
+        visible = layout.visible(count: count, rows: rows)
+        moved = layout.offsets.keys.compactMap { node in
+            guard case let .branch(side, index) = node, side == input, index < count else { return nil }
+            return index
+        }.sorted()
     }
 }
 
@@ -37,16 +45,20 @@ struct DiagramWires: View {
     var body: some View {
         Canvas { context, size in
             let spacing = layout.gridSpacing
-            let center = layout.center
-            var dots = Path()
-            for x in stride(from: center.x.truncatingRemainder(dividingBy: spacing), to: size.width, by: spacing) {
-                for y in stride(from: center.y.truncatingRemainder(dividingBy: spacing), to: size.height, by: spacing) {
-                    dots.addEllipse(in: CGRect(x: x - 0.8, y: y - 0.8, width: 1.6, height: 1.6))
+            // Dots stay fixed in map coordinates. Fade them out once they are too dense to resolve.
+            if spacing > 5 {
+                let origin = layout.gridOrigin
+                let radius = min(1.5, 0.8 * layout.zoom)
+                var dots = Path()
+                for x in stride(from: origin.x.truncatingRemainder(dividingBy: spacing), to: size.width, by: spacing) {
+                    for y in stride(from: origin.y.truncatingRemainder(dividingBy: spacing), to: size.height, by: spacing) {
+                        dots.addEllipse(in: CGRect(x: x - radius, y: y - radius, width: radius * 2, height: radius * 2))
+                    }
                 }
+                context.fill(dots, with: .color(.primary.opacity(min(0.2, (spacing - 5) / 50))))
             }
-            context.fill(dots, with: .color(.primary.opacity(0.17)))
             if layout.overview {
-                drawThumbnail(at: center, color: .accentColor, in: &context)
+                drawThumbnail(at: layout.center, color: .accentColor, in: &context)
             }
             for column in columns where !column.items.isEmpty {
                 draw(column, in: &context, highlight: false)
@@ -65,48 +77,88 @@ struct DiagramWires: View {
 
     private func draw(_ column: DiagramColumn, in context: inout GraphicsContext, highlight: Bool) {
         let scale = layout.zoom
-        let half = layout.card / 2 * scale
-        let ink = GraphicsContext.Shading.color(highlight ? .accentColor : .secondary.opacity(active == nil ? 0.72 : 0.21))
+        let color = highlight ? Color.accentColor : Color.primary
         var line = Path()
-        var markers = Path()
-        func connect(from source: CGPoint, to target: CGPoint) {
-            let start = CGPoint(x: source.x + half, y: source.y)
-            let end = CGPoint(x: target.x - half - 5 * scale, y: target.y)
-            let mid = (source.x + target.x) / 2
-            let radius = min(10 * scale, abs(end.y - start.y) / 2)
-            line.move(to: CGPoint(x: start.x + 5 * scale, y: start.y))
-            if radius > 0 {
-                let a = CGPoint(x: mid, y: start.y)
-                let b = CGPoint(x: mid, y: end.y)
-                line.addArc(tangent1End: a, tangent2End: b, radius: radius)
-                line.addArc(tangent1End: b, tangent2End: end, radius: radius)
-            }
-            line.addLine(to: CGPoint(x: end.x - 5 * scale, y: end.y))
-            let r = 3 * scale
-            // Draw the port just outside the glass so it stays fully visible.
-            markers.addEllipse(in: CGRect(x: start.x, y: start.y - r, width: 2 * r, height: 2 * r))
-            markers.move(to: end)
-            markers.addLine(to: CGPoint(x: end.x - 7 * scale, y: end.y - 4 * scale))
-            markers.addLine(to: CGPoint(x: end.x - 7 * scale, y: end.y + 4 * scale))
-            markers.closeSubpath()
-        }
+        var ports = Path()
+        let center = layout.center
         func branch(_ index: Int) {
             let point = layout.position(index, rows: column.rows, input: column.input)
             if layout.overview {
                 drawThumbnail(at: point, color: highlight ? .accentColor : .secondary, in: &context)
             }
-            if column.input { connect(from: point, to: layout.center) }
-            else { connect(from: layout.center, to: point) }
+            let route = DiagramRoute(branch: point, center: center, input: column.input, card: layout.card, scale: scale)
+            route.append(to: &line, ports: &ports)
         }
-        for index in column.visible where !highlight || column.items[index].linked(to: active) {
+        for index in column.indices where !highlight || column.items[index].linked(to: active) {
             branch(index)
         }
-        // Continue the shared trunk beyond the viewport without drawing every hidden branch.
+        // Keep the shared spine continuous between distant rows while panning.
         if !highlight {
-            if column.visible.lowerBound > 0 { branch(0) }
-            if column.visible.upperBound < column.items.count { branch(column.items.count - 1) }
+            if column.visible.lowerBound > 0, let first = column.items.indices.first(where: { !column.moved.contains($0) }) {
+                branch(first)
+            }
+            if column.visible.upperBound < column.items.count, let last = column.items.indices.last(where: { !column.moved.contains($0) }) {
+                branch(last)
+            }
         }
-        context.stroke(line, with: ink, style: StrokeStyle(lineWidth: max(1, (highlight ? 2.3 : 1.4) * scale), lineCap: .round))
-        context.fill(markers, with: ink)
+        // Composite the entire bundle once. Shared segments and ports keep a uniform weight.
+        var bundle = context
+        bundle.opacity = highlight ? 1 : (active == nil ? 0.5 : 0.16)
+        bundle.drawLayer { layer in
+            let weight = max(0.8, (highlight ? 2.2 : 1.55) * scale)
+            layer.stroke(line, with: .color(color), style: StrokeStyle(lineWidth: weight, lineCap: .round, lineJoin: .round))
+            layer.stroke(ports, with: .color(color), lineWidth: weight)
+        }
+    }
+}
+
+/// Work in a local coordinate system along the flow, including reversed and vertical connections.
+struct DiagramRoute {
+    let vertical: Bool
+    let direction: CGFloat
+    let start: CGPoint
+    let end: CGPoint
+    let scale: CGFloat
+
+    init(branch: CGPoint, center: CGPoint, input: Bool, card: CGFloat, scale: CGFloat) {
+        let source = input ? branch : center
+        let target = input ? center : branch
+        let vertical = abs(source.x - target.x) < (card + 28) * scale && abs(source.y - target.y) > 80 * scale
+        let distance = vertical ? target.y - source.y : target.x - source.x
+        let sign: CGFloat = distance < 0 ? -1 : 1
+        let from = vertical ? (input ? 31.0 : 38.0) : card / 2
+        let to = vertical ? (input ? 38.0 : 31.0) : card / 2
+        self.vertical = vertical
+        self.direction = sign
+        self.scale = scale
+        start = CGPoint(x: (vertical ? source.y : source.x) * sign + (from + 4) * scale, y: vertical ? source.x : source.y)
+        end = CGPoint(x: (vertical ? target.y : target.x) * sign - (to + 5) * scale, y: vertical ? target.x : target.y)
+    }
+
+    func point(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
+        vertical ? CGPoint(x: y, y: x * direction) : CGPoint(x: x * direction, y: y)
+    }
+
+    func append(to line: inout Path, ports: inout Path) {
+        let length = end.x - start.x
+        guard length > 0 else { return }
+        let mid = (start.x + end.x) / 2
+        let radius = min(8 * scale, length / 3, abs(end.y - start.y) / 2)
+        let turn = end.y >= start.y ? radius : -radius
+        let r = 3 * scale
+        let source = point(start.x, start.y)
+        ports.addEllipse(in: CGRect(x: source.x - r, y: source.y - r, width: 2 * r, height: 2 * r))
+        line.move(to: point(start.x + r, start.y))
+        if radius > 0 {
+            line.addLine(to: point(mid - radius, start.y))
+            line.addQuadCurve(to: point(mid, start.y + turn), control: point(mid, start.y))
+            line.addLine(to: point(mid, end.y - turn))
+            line.addQuadCurve(to: point(mid + radius, end.y), control: point(mid, end.y))
+        }
+        let head = min(5 * scale, length / 3)
+        line.addLine(to: point(end.x, end.y))
+        line.move(to: point(end.x - head, end.y - head * 0.85))
+        line.addLine(to: point(end.x, end.y))
+        line.addLine(to: point(end.x - head, end.y + head * 0.85))
     }
 }
