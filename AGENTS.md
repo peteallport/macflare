@@ -8,6 +8,8 @@ For UI work on Apple silicon, run `./script/build_and_run.sh`. Keep the fixture-
 
 Use `./script/build_and_run.sh --verify` for the single signed Debug copy in `~/Applications` and `--build-only` for checks. Reuse the signing identity across worktrees and keep overrides outside Git. Supply OAuth settings at runtime.
 
+Before marking UI work complete, identify the preview or signed build and use it to visually compare the changed state with adjacent unaffected states.
+
 ## Development baseline
 
 - Read `CONTRIBUTING.md` for toolchain, build/test commands, signing, and dependency updates.
