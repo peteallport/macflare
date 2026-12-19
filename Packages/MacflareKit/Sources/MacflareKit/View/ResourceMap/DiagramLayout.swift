@@ -7,7 +7,7 @@
 
 import SwiftUI
 
-/// The origin of the map is the center of the focused resource. Pan is in screen points.
+/// The origin is the midpoint of the resting diagram. Pan is in screen points.
 struct DiagramCamera: Equatable {
     /// The full-size map uses 1.25 screen points per layout point.
     static let actualSize = DiagramCamera(zoom: 1.25)
@@ -63,6 +63,47 @@ struct DiagramCamera: Equatable {
 enum DiagramNode: Hashable {
     case center
     case branch(input: Bool, index: Int)
+}
+
+/// Measure at the same resolution as the labels, outside the camera and hover animations.
+struct DiagramMetrics {
+    static let scale = DiagramCamera.maximumZoom
+    static let padding: CGFloat = 11 * scale
+    static let icon: CGFloat = 27 * scale
+    static let spacing: CGFloat = 8 * scale
+    @MainActor static let titleFont = NSFont.systemFont(ofSize: 14 * scale, weight: .semibold)
+    @MainActor static let detailFont = NSFont.systemFont(ofSize: 11 * scale)
+
+    let map: ResourceMap
+    let centerDetail: String
+    let center: CGFloat
+    let inputs: [CGFloat]
+    let outputs: [CGFloat]
+    let widestInput: CGFloat
+    let widestOutput: CGFloat
+
+    @MainActor init(_ map: ResourceMap) {
+        self.map = map
+        centerDetail = [map.center.detail, map.status ?? ""].filter { !$0.isEmpty }.joined(separator: " · ")
+        center = Self.width(map.center.title, centerDetail)
+        inputs = map.inputs.map { Self.width($0.title, $0.detail) }
+        outputs = map.outputs.map { Self.width($0.title, $0.detail) }
+        widestInput = inputs.max() ?? 0
+        widestOutput = outputs.max() ?? 0
+    }
+
+    @MainActor private static func width(_ title: String, _ detail: String) -> CGFloat {
+        let name = (title as NSString).size(withAttributes: [.font: titleFont]).width
+        let subtitle = (detail as NSString).size(withAttributes: [.font: detailFont]).width
+        // Leave a little room for glyph overhang and pixel rounding.
+        return ceil((2 * padding + icon + spacing + max(name, subtitle)) / scale) + 2
+    }
+
+    func rows(input: Bool) -> Int {
+        // Keep tunnel origins aligned with their ingress rules above any private routes.
+        let paired = map.outputs.first?.pair != nil && map.inputs.first?.pair == map.outputs.first?.pair
+        return input || paired ? inputs.count : outputs.count
+    }
 }
 
 /// Pointer travel is relative to the resting card so its own motion can't move the target.
@@ -157,18 +198,17 @@ struct DiagramStack {
     var covers = [DiagramNode: Path]()
     var behind = [DiagramNode: [DiagramNode: CGRect]]()
 
-    init(layout: DiagramLayout, center: MapEndpoint, columns: [DiagramColumn], dragging: DiagramNode?,
+    init(layout: DiagramLayout, columns: [DiagramColumn], dragging: DiagramNode?,
          hovered: MapEndpoint?, order: DiagramOrder) {
         guard !layout.overview else { cards = []; return }
-        func card(_ id: DiagramNode, _ item: MapEndpoint, at point: CGPoint) -> Card {
+        func card(_ id: DiagramNode, _ item: MapEndpoint) -> Card {
             let priority = order.rank(id, item: item, dragging: dragging, hovered: hovered)
-            return Card(id: id, item: item, frame: layout.cardRect(at: point), priority: priority)
+            return Card(id: id, item: item, frame: layout.frame(id), priority: priority)
         }
-        var visible = [card(.center, center, at: layout.center)]
+        var visible = [card(.center, layout.metrics.map.center)]
         for column in columns {
             for index in column.indices {
-                let point = layout.position(index, rows: column.rows, input: column.input)
-                visible.append(card(.branch(input: column.input, index: index), column.items[index], at: point))
+                visible.append(card(.branch(input: column.input, index: index), column.items[index]))
             }
         }
         // Sort only the visible cards. The original indices still define the route order.
@@ -194,31 +234,52 @@ struct DiagramStack {
 struct DiagramLayout {
     static let cardHeight: CGFloat = 62
     static let pitch: CGFloat = 86
+    private static let gap: CGFloat = 66
     let viewport: CGSize
     let headerHeight: CGFloat
-    let width: CGFloat
-    let card: CGFloat
+    let metrics: DiagramMetrics
+    private let widthLimit: CGFloat
+    private let centerOffset: CGFloat
     let fit: CGFloat
     var camera: DiagramCamera
     var offsets: [DiagramNode: CGSize] = [:]
     var tilted: DiagramNode?
     var tilt = DiagramTilt()
 
-    init(size: CGSize, rows: Int, camera: DiagramCamera?, offsets: [DiagramNode: CGSize] = [:], headerHeight: CGFloat = 0) {
+    init(size: CGSize, metrics: DiagramMetrics, camera: DiagramCamera?, offsets: [DiagramNode: CGSize] = [:], headerHeight: CGFloat = 0) {
+        self.metrics = metrics
         self.offsets = offsets
         viewport = size
         self.headerHeight = headerHeight
-        // Leave clearance for the floating controls when fitting the diagram.
+        // Leave clearance for the floating controls. Start with up to four readable rows.
         let available = max(1, size.height - headerHeight - 60)
-        width = min(860, max(650, size.width / DiagramCamera.actualSize.zoom))
-        card = (width - 164) / 3
+        let rows = max(metrics.inputs.count, metrics.outputs.count)
         let height = max(154, CGFloat(rows) * Self.pitch + 20)
-        let fitWidth = max(1, size.width) / (rows == 0 ? card + 32 : width)
-        fit = min(DiagramCamera.actualSize.zoom, fitWidth, available / height)
-        // Start with up to four rows in view, including in the split workspace.
-        // Larger maps can still zoom out to fit all of their connections.
-        let readable = min(0.875, fitWidth, available / (4 * Self.pitch + 20))
-        self.camera = camera ?? DiagramCamera(zoom: max(readable, fit))
+        let fitHeight = min(DiagramCamera.actualSize.zoom, available / height)
+        let initialZoom = max(fitHeight, min(0.875, available / (4 * Self.pitch + 20)))
+
+        let leftGap = metrics.inputs.isEmpty ? 0 : Self.gap
+        let rightGap = metrics.outputs.isEmpty ? 0 : Self.gap
+        // Fit a normal three-column diagram even with the inspector open. Shallow panes have
+        // more space at their initial scale. Manual zoom never reflows the labels.
+        let budget = max(860, size.width, size.width / max(initialZoom, DiagramCamera.zoomStep))
+        var remaining = budget - 32 - leftGap - rightGap
+        // Satisfy the shortest columns first, sharing the rest between longer labels.
+        let widths = [metrics.widestInput, metrics.center, metrics.widestOutput].sorted()
+        var limit = remaining
+        for (index, width) in widths.enumerated() {
+            limit = remaining / CGFloat(widths.count - index)
+            if width >= limit { break }
+            remaining -= width
+        }
+        widthLimit = limit
+        let left = min(limit, metrics.widestInput) + leftGap
+        let right = min(limit, metrics.widestOutput) + rightGap
+        centerOffset = (left - right) / 2
+        let width = left + min(limit, metrics.center) + right + 32
+        let fitWidth = max(1, size.width) / width
+        fit = min(fitWidth, fitHeight)
+        self.camera = camera ?? DiagramCamera(zoom: min(initialZoom, fitWidth))
     }
 
     var overview: Bool { zoom < 0.25 }
@@ -226,9 +287,8 @@ struct DiagramLayout {
     var zoom: CGFloat { camera.zoom }
     var origin: CGPoint { CGPoint(x: viewport.width / 2, y: (viewport.height + headerHeight - 60) / 2) }
     var gridOrigin: CGPoint { CGPoint(x: origin.x + camera.pan.width, y: origin.y + camera.pan.height) }
-    var center: CGPoint { translated(gridOrigin, by: .center) }
+    var center: CGPoint { position(.center) }
     var gridSpacing: CGFloat { 20 * zoom }
-    var column: CGFloat { (width / 2 - 16 - card / 2) * zoom }
 
     var cardShape: RoundedRectangle { RoundedRectangle(cornerRadius: 14 * zoom, style: .continuous) }
 
@@ -257,21 +317,27 @@ struct DiagramLayout {
         return bounds.intersection(stroke)
     }
 
-    var cardSize: CGSize { CGSize(width: card * zoom, height: Self.cardHeight * zoom) }
+    func cardWidth(_ node: DiagramNode) -> CGFloat {
+        switch node {
+        case .center: min(metrics.center, widthLimit)
+        case let .branch(input, index): min(input ? metrics.inputs[index] : metrics.outputs[index], widthLimit)
+        }
+    }
 
-    func cardRect(at point: CGPoint) -> CGRect {
-        let size = cardSize
+    func frame(_ node: DiagramNode) -> CGRect {
+        let point = position(node)
+        let size = CGSize(width: cardWidth(node) * zoom, height: Self.cardHeight * zoom)
         return CGRect(x: point.x - size.width / 2, y: point.y - size.height / 2, width: size.width, height: size.height)
     }
 
     func cardMask(columns: [DiagramColumn], excluding: Set<DiagramNode> = []) -> Path {
         var cards = Path()
         let inset = -DiagramStroke.weight(at: zoom) / 2
-        if !excluding.contains(.center) { cards.addPath(edge(.center, in: cardRect(at: center), inset: inset)) }
+        if !excluding.contains(.center) { cards.addPath(edge(.center, in: frame(.center), inset: inset)) }
         for column in columns {
             for index in column.indices where !excluding.contains(.branch(input: column.input, index: index)) {
-                let point = position(index, rows: column.rows, input: column.input)
-                cards.addPath(edge(.branch(input: column.input, index: index), in: cardRect(at: point), inset: inset))
+                let id = DiagramNode.branch(input: column.input, index: index)
+                cards.addPath(edge(id, in: frame(id), inset: inset))
             }
         }
         return cards
@@ -285,18 +351,18 @@ struct DiagramLayout {
         let reflection = border == .reflection
         var path = Path()
         let weight = DiagramStroke.weight(at: zoom)
-        func addCard(at point: CGPoint, id: DiagramNode) {
+        func addCard(_ id: DiagramNode) {
             let center = id == .center
-            let rect = cardRect(at: point)
+            let rect = frame(id)
             let strip = min(center ? 1.5 : 2, weight / 2)
             let edge = edge(id, in: rect, inset: reflection ? strip / 2 : 0)
             let stroke = border == .backdrop ? edge : edge.strokedPath(StrokeStyle(lineWidth: reflection ? strip : weight))
             path.addPath(covers[id].map { stroke.subtracting($0) } ?? stroke)
         }
-        addCard(at: center, id: .center)
+        addCard(.center)
         for column in columns {
             for index in column.indices where border == .neutral || column.items[index].linked(to: active) {
-                addCard(at: position(index, rows: column.rows, input: column.input), id: .branch(input: column.input, index: index))
+                addCard(.branch(input: column.input, index: index))
             }
         }
         var cutouts = Path()
@@ -306,15 +372,16 @@ struct DiagramLayout {
         return path.subtracting(cutouts)
     }
 
-    func position(_ index: Int, rows: Int, input: Bool) -> CGPoint {
-        let offset = CGFloat(index) - CGFloat(rows - 1) / 2
-        let point = CGPoint(x: gridOrigin.x + (input ? -column : column), y: gridOrigin.y + offset * Self.pitch * zoom)
-        return translated(point, by: .branch(input: input, index: index))
-    }
-
-    private func translated(_ point: CGPoint, by node: DiagramNode) -> CGPoint {
-        guard let delta = offsets[node] else { return point }
-        return CGPoint(x: point.x + delta.width * zoom, y: point.y + delta.height * zoom)
+    func position(_ node: DiagramNode) -> CGPoint {
+        var offset = offsets[node, default: .zero]
+        offset.width += centerOffset
+        if case let .branch(input, index) = node {
+            // Align the edges facing the center. Moving one card never displaces its neighbors.
+            let distance = Self.gap + (cardWidth(.center) + cardWidth(node)) / 2
+            offset.width += input ? -distance : distance
+            offset.height += (CGFloat(index) - CGFloat(metrics.rows(input: input) - 1) / 2) * Self.pitch
+        }
+        return CGPoint(x: gridOrigin.x + offset.width * zoom, y: gridOrigin.y + offset.height * zoom)
     }
 
     mutating func move(_ node: DiagramNode?, by delta: CGSize) {
@@ -350,22 +417,17 @@ struct DiagramLayout {
         return start ..< max(start, end)
     }
 
-    func fitted(to columns: [DiagramColumn]) -> DiagramCamera {
+    func fitted() -> DiagramCamera {
         guard !offsets.isEmpty else { return DiagramCamera(zoom: fit) }
-        var bounds = CGRect(origin: center, size: .zero)
-        for column in columns {
-            // Only moved nodes and the two outermost untouched rows can extend the bounds.
-            let indices = column.items.indices
-            let fixed = { (i: Int) in offsets[.branch(input: column.input, index: i)] == nil }
-            var extremes = [indices.first(where: fixed), indices.last(where: fixed)].compactMap { $0 }
-            extremes += column.moved
-            for index in extremes {
-                let point = position(index, rows: column.rows, input: column.input)
-                bounds = bounds.union(CGRect(origin: point, size: .zero))
+        var bounds = frame(.center)
+        // An interior row can be the widest. Walk cached widths only on an explicit fit.
+        for input in [true, false] {
+            for index in (input ? metrics.inputs : metrics.outputs).indices {
+                bounds = bounds.union(frame(.branch(input: input, index: index)))
             }
         }
-        let w = bounds.width / zoom + card + 32
-        let h = bounds.height / zoom + 106
+        let w = bounds.width / zoom + 32
+        let h = bounds.height / zoom + 44
         let next = min(DiagramCamera.actualSize.zoom, max(1, viewport.width) / w, max(1, viewport.height - headerHeight - 60) / h)
         return DiagramCamera(zoom: next, pan: CGSize(width: (gridOrigin.x - bounds.midX) * next / zoom,
                                                      height: (gridOrigin.y - bounds.midY) * next / zoom))

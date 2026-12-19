@@ -16,9 +16,17 @@ extension EnvironmentValues {
 
 /// The diagram represents configuration. Lines have no activity animation or traffic weight.
 struct ConnectionDiagram: View {
-    let map: ResourceMap
-    var headerHeight: CGFloat = 0
-    var focus: ((Resource.ID) -> Void)?
+    private let metrics: DiagramMetrics
+    private var map: ResourceMap { metrics.map }
+    private let headerHeight: CGFloat
+    private let focus: ((Resource.ID) -> Void)?
+
+    init(map: ResourceMap, headerHeight: CGFloat = 0, focus: ((Resource.ID) -> Void)? = nil) {
+        metrics = DiagramMetrics(map)
+        self.headerHeight = headerHeight
+        self.focus = focus
+    }
+
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.displayScale) private var displayScale
@@ -67,15 +75,14 @@ struct ConnectionDiagram: View {
 
     var body: some View {
         GeometryReader { proxy in
-            let rows = max(map.inputs.count, map.outputs.count)
-            let base = DiagramLayout(size: proxy.size, rows: rows, camera: camera, offsets: offsets, headerHeight: headerHeight)
+            let base = DiagramLayout(size: proxy.size, metrics: metrics, camera: camera, offsets: offsets, headerHeight: headerHeight)
             let layout = preview(base)
             DiagramViewport(camera: layout.camera, tilt: motionEnabled ? tilt : DiagramTilt()) { frame, pose in
                 var current = layout
                 current.applyAnimationFrame(frame)
                 current.tilted = hoverNode
                 current.tilt = pose
-                let columns = [true, false].map { DiagramColumn(map, input: $0, layout: current) }
+                let columns = [true, false].map { DiagramColumn(input: $0, layout: current) }
                 return drawing(current, columns: columns, base: base)
                     // Canvas paths use absolute coordinates. Keep card positions in the same space.
                     .environment(\.layoutDirection, .leftToRight)
@@ -241,8 +248,7 @@ struct ConnectionDiagram: View {
                 .disabled(bounded.zoom >= DiagramCamera.maximumZoom)
             Divider().frame(height: 16)
             control("Fit to View", symbol: "viewfinder") {
-                let columns = [true, false].map { DiagramColumn(map, input: $0, layout: layout) }
-                change(to: layout.fitted(to: columns))
+                change(to: layout.fitted())
             }
             if !offsets.isEmpty {
                 control("Reset Layout", symbol: "arrow.counterclockwise") { resetLayout(animated: true) }
@@ -291,7 +297,7 @@ struct ConnectionDiagram: View {
     }
 
     private func drawing(_ layout: DiagramLayout, columns: [DiagramColumn], base: DiagramLayout) -> some View {
-        let stack = DiagramStack(layout: layout, center: map.center, columns: columns, dragging: drag?.node,
+        let stack = DiagramStack(layout: layout, columns: columns, dragging: drag?.node,
                                  hovered: hovered, order: order)
         let wires = DiagramWires(layout: layout, columns: columns, active: active == map.center ? nil : active,
                                  displayScale: displayScale, stack: stack)
@@ -386,31 +392,31 @@ struct ConnectionDiagram: View {
         let size = entry.frame.size
         let rect = CGRect(origin: .zero, size: size)
         let face = layout.glassFace(id, in: rect)
-        let detail = center && map.status?.isEmpty == false ? item.detail + " · " + (map.status ?? "") : item.detail
+        let detail = center ? metrics.centerDetail : item.detail
         func choose() { order.selected = center || selected == item ? nil : item }
         // Use one high-resolution layout so glyphs stay sharp at 300% and never
         // change their metrics or line breaks between adjacent zoom frames.
-        let labelScale = DiagramCamera.maximumZoom
-        return HStack(spacing: 8 * labelScale) {
+        let labelScale = DiagramMetrics.scale
+        return HStack(spacing: DiagramMetrics.spacing) {
             Image(systemName: item.symbol)
                 .resizable().scaledToFit().fontWeight(.medium)
-                .frame(width: 27 * labelScale, height: 27 * labelScale)
+                .frame(width: DiagramMetrics.icon, height: DiagramMetrics.icon)
                 .foregroundStyle(highlighted ? palette.selection : palette.icon)
                 .animation(DiagramStroke.transition, value: highlighted)
             VStack(alignment: .leading, spacing: 3 * labelScale) {
                 Text(item.title)
-                    .font(.system(size: 14 * labelScale, weight: .semibold))
+                    .font(Font(DiagramMetrics.titleFont))
                     .foregroundStyle(.primary)
                 Text(detail)
-                    .font(.system(size: 11 * labelScale))
+                    .font(Font(DiagramMetrics.detailFont))
                     .foregroundStyle(palette.detail)
             }
             .lineLimit(1).truncationMode(.middle).minimumScaleFactor(0.85)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(.horizontal, 11 * labelScale)
+        .padding(.horizontal, DiagramMetrics.padding)
         .environment(\.layoutDirection, layoutDirection)
-        .frame(width: layout.card * labelScale, height: DiagramLayout.cardHeight * labelScale)
+        .frame(width: layout.cardWidth(id) * labelScale, height: DiagramLayout.cardHeight * labelScale)
         .scaleEffect(zoom / labelScale)
         .frame(width: size.width, height: size.height)
         .offset(x: pose.direction.width * 1.7 * zoom, y: pose.direction.height * zoom)

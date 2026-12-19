@@ -11,6 +11,14 @@ import Testing
 
 @MainActor
 struct ResourceMapTests {
+    private func symmetricMap(rows: Int) -> DiagramMetrics {
+        let worker = Resource(id: .init(type: "worker", raw: "edge"), name: "edge", zone: nil, tags: nil)
+        var map = ResourceMap(worker, rows: [])
+        map.inputs = Array(repeating: MapEndpoint("example.test", "Domain", "globe"), count: rows)
+        map.outputs = map.inputs
+        return DiagramMetrics(map)
+    }
+
     @Test func demoConnectionsFollowTheSharedInventory() throws {
         let demo = DemoEnvironment(profile: .enterprise)
         let original = demo.snapshot
@@ -91,12 +99,12 @@ struct ResourceMapTests {
         let newer = DiagramNode.branch(input: true, index: 1)
         map.inputs = [MapEndpoint("api.example.test", "Domain", "globe", lastChanged: Date(timeIntervalSince1970: 10)),
                       MapEndpoint("example.test/*", "Route", "arrow.triangle.branch", lastChanged: Date(timeIntervalSince1970: 20))]
-        var layout = DiagramLayout(size: CGSize(width: 1080, height: 660), rows: 2, camera: DiagramCamera(zoom: 1.25))
+        var layout = DiagramLayout(size: CGSize(width: 1080, height: 660), metrics: DiagramMetrics(map), camera: DiagramCamera(zoom: 1.25))
         layout.move(newer, by: CGSize(width: -40, height: -DiagramLayout.pitch * layout.zoom))
-        let columns = [true, false].map { DiagramColumn(map, input: $0, layout: layout) }
+        let columns = [true, false].map { DiagramColumn(input: $0, layout: layout) }
         var order = DiagramOrder()
         func stack(dragging: DiagramNode? = nil, hovered: MapEndpoint? = nil) -> DiagramStack {
-            DiagramStack(layout: layout, center: map.center, columns: columns, dragging: dragging,
+            DiagramStack(layout: layout, columns: columns, dragging: dragging,
                          hovered: hovered, order: order)
         }
         #expect(stack().cards.first?.id == newer)
@@ -129,7 +137,8 @@ struct ResourceMapTests {
         order.didMove(newer)
         map.inputs[0].lastChanged = nil
         map.inputs[1].lastChanged = nil
-        let undated = DiagramStack(layout: layout, center: map.center, columns: [DiagramColumn(map, input: true, layout: layout)],
+        layout = DiagramLayout(size: layout.viewport, metrics: DiagramMetrics(map), camera: layout.camera, offsets: layout.offsets)
+        let undated = DiagramStack(layout: layout, columns: [DiagramColumn(input: true, layout: layout)],
                                    dragging: nil, hovered: nil, order: order)
         #expect(undated.cards.map(\.id) == [newer, .center, older])
     }
@@ -210,42 +219,114 @@ struct ResourceMapTests {
         #expect(focused.status == "Healthy")
     }
 
+    #if DEBUG
+    @Test func shortZoneAndLongDNSRecordFitTheirFullLabels() {
+        let metrics = DiagramMetrics(.dnsSample)
+        let size = CGSize(width: 946, height: 298)
+        var layout = DiagramLayout(size: size, metrics: metrics, camera: nil)
+        let input = DiagramNode.branch(input: true, index: 0)
+        let zone = layout.frame(input)
+        let record = layout.frame(.center)
+        #expect(layout.camera == .actualSize)
+        #expect(zone.width < record.width / 2)
+        #expect(zone.height == record.height)
+        #expect(zone.union(record).midX == size.width / 2)
+        #expect(record.minX - zone.maxX == 66 * layout.zoom)
+        for (id, title) in [(input, metrics.map.inputs[0].title), (.center, metrics.map.center.title)] {
+            let label = NSHostingView(rootView: Text(title).font(Font(DiagramMetrics.titleFont)).fixedSize())
+            let chrome = DiagramMetrics.padding * 2 + DiagramMetrics.icon + DiagramMetrics.spacing
+            let slack = layout.cardWidth(id) * DiagramMetrics.scale - chrome - label.fittingSize.width
+            #expect(slack >= 0 && slack < 4 * DiagramMetrics.scale)
+        }
+        layout.camera.zoom = DiagramCamera.maximumZoom
+        #expect(layout.frame(input).width == zone.width * 3)
+        #expect(layout.frame(.center).width == record.width * 3)
+    }
+    #endif
+
+    @Test func widthsFollowGlyphsAndIncludeTunnelStatus() {
+        var map = ResourceMap(tunnel: TunnelRow(id: "sample", named: NamedTunnel(id: "sample", name: "Dev")))
+        map.inputs = [MapEndpoint("iiiii", "IP", "globe"), MapEndpoint("WWWWW", "IP", "globe"),
+                      MapEndpoint("x", "Private Hostname", "globe")]
+        let metrics = DiagramMetrics(map)
+        #expect(metrics.inputs[0] < metrics.inputs[1])
+        #expect(metrics.inputs[1] < metrics.inputs[2])
+        map.status = "Healthy · This Mac"
+        let layout = DiagramLayout(size: CGSize(width: 900, height: 580), metrics: DiagramMetrics(map), camera: nil)
+        #expect(layout.cardWidth(.center) > metrics.center)
+        let column = DiagramColumn(input: true, layout: layout)
+        let routes = column.indices.map { column.route($0, in: layout) }
+        #expect(Set(routes.map(\.spine)).count == 1)
+        #expect(Set(routes.map(\.source.x)).count == 1)
+    }
+
+    @Test func longInteriorRowsBorrowUnusedSpaceAndStayInTheFittedMap() {
+        var map = symmetricMap(rows: 3).map
+        map.outputs[1] = MapEndpoint(String(repeating: "long-name-", count: 20), "DNS Record", "globe")
+        let metrics = DiagramMetrics(map)
+        let widest = DiagramNode.branch(input: false, index: 1)
+        var layout = DiagramLayout(size: CGSize(width: 780, height: 450), metrics: metrics, camera: nil)
+        #expect(layout.cardWidth(.center) == metrics.center)
+        #expect(layout.cardWidth(widest) > 2 * metrics.outputs[0])
+        #expect(layout.cardWidth(widest) < metrics.outputs[1])
+        let wide = DiagramLayout(size: CGSize(width: 1600, height: 450), metrics: metrics, camera: nil)
+        #expect(wide.cardWidth(widest) > layout.cardWidth(widest))
+        let shallow = DiagramLayout(size: CGSize(width: 780, height: 220), metrics: metrics, camera: nil)
+        #expect(shallow.cardWidth(widest) > layout.cardWidth(widest))
+        #expect(shallow.frame(widest).maxX <= shallow.viewport.width)
+        layout.move(.center, by: CGSize(width: -600, height: 45))
+        layout.camera = layout.fitted()
+        let bounds = layout.frame(.center).union(layout.frame(widest))
+        #expect(bounds.minX >= 0 && bounds.maxX <= layout.viewport.width)
+        #expect(abs(bounds.midX - layout.origin.x) < 0.001)
+    }
+
+    @Test func tunnelStatusAndOriginsFitWithTheInspectorOpen() {
+        let metrics = DiagramMetrics(TunnelFixture.map(for: TunnelFixture.development))
+        let layout = DiagramLayout(size: CGSize(width: 655, height: 502), metrics: metrics, camera: nil, headerHeight: 52)
+        #expect(layout.cardWidth(.center) == metrics.center)
+        for index in metrics.outputs.indices {
+            let node = DiagramNode.branch(input: false, index: index)
+            #expect(layout.cardWidth(node) == metrics.outputs[index])
+            #expect(layout.frame(node).maxX <= layout.viewport.width)
+        }
+    }
+
     @Test func embeddedMapFitsBetweenToolbarAndControls() {
         for size in [CGSize(width: 316, height: 271), CGSize(width: 636, height: 361), CGSize(width: 900, height: 580)] {
-            let layout = DiagramLayout(size: size, rows: 4, camera: nil, headerHeight: 52)
-            let card = layout.cardSize
-            let first = layout.position(0, rows: 4, input: true)
-            let last = layout.position(3, rows: 4, input: false)
-            #expect(first.x - card.width / 2 >= 0)
-            #expect(first.y - card.height / 2 >= layout.headerHeight)
-            #expect(last.x + card.width / 2 <= size.width)
-            #expect(last.y + card.height / 2 <= size.height - 60)
+            let layout = DiagramLayout(size: size, metrics: symmetricMap(rows: 4), camera: nil, headerHeight: 52)
+            let first = layout.frame(.branch(input: true, index: 0))
+            let last = layout.frame(.branch(input: false, index: 3))
+            #expect(first.minX >= 0)
+            #expect(first.minY >= layout.headerHeight)
+            #expect(last.maxX <= size.width)
+            #expect(last.maxY <= size.height - 60)
             #expect(layout.center.y == (size.height + layout.headerHeight - 60) / 2)
         }
     }
 
     @Test func adaptiveMapZoomAndContinuousRows() {
         let size = CGSize(width: 900, height: 600)
-        let small = DiagramLayout(size: size, rows: 4, camera: nil)
+        let small = DiagramLayout(size: size, metrics: symmetricMap(rows: 4), camera: nil)
         #expect(small.zoom == 1.25)
         #expect(small.camera == .actualSize)
         #expect(small.camera.displayedZoom == 1)
         #expect(DiagramCamera(zoom: 1).displayedZoom == 0.8)
         #expect(DiagramCamera(zoom: 3).displayedZoom == 2.4)
-        let crowded = DiagramLayout(size: size, rows: 6, camera: nil)
+        let crowded = DiagramLayout(size: size, metrics: symmetricMap(rows: 6), camera: nil)
         #expect(crowded.zoom < small.zoom)
         #expect(crowded.zoom == crowded.fit)
-        let large = DiagramLayout(size: size, rows: 1000, camera: nil)
+        let large = DiagramLayout(size: size, metrics: symmetricMap(rows: 1000), camera: nil)
         #expect(large.zoom == 0.875)
         #expect(large.camera.displayedZoom == 0.7)
         #expect(large.visible(count: 1000, rows: 1000).count < 12)
         var moved = large.camera
-        let last = large.position(999, rows: 1000, input: false)
+        let last = large.position(.branch(input: false, index: 999))
         moved.move(by: CGSize(width: 0, height: large.origin.y - last.y))
-        let bottom = DiagramLayout(size: size, rows: 1000, camera: moved)
+        let bottom = DiagramLayout(size: size, metrics: large.metrics, camera: moved)
         #expect(bottom.visible(count: 1000, rows: 1000).contains(999))
         #expect(bottom.visible(count: 0, rows: 0).isEmpty)
-        let overview = DiagramLayout(size: size, rows: 1000, camera: DiagramCamera(zoom: large.fit))
+        let overview = DiagramLayout(size: size, metrics: large.metrics, camera: DiagramCamera(zoom: large.fit))
         #expect(overview.overview)
         #expect(overview.visible(count: 1000, rows: 1000) == 0 ..< 1000)
         #expect(overview.gridSpacing == overview.zoom * 20)
@@ -253,7 +334,7 @@ struct ResourceMapTests {
     }
 
     @Test func interruptedZoomKeepsAnimationFramesInsideElasticLimits() {
-        let layout = DiagramLayout(size: CGSize(width: 880, height: 480), rows: 4, camera: .actualSize)
+        let layout = DiagramLayout(size: CGSize(width: 880, height: 480), metrics: symmetricMap(rows: 4), camera: .actualSize)
         let lower = layout.minimum * (1 - DiagramCamera.stretch)
         let upper = DiagramCamera.maximumZoom * (1 + DiagramCamera.stretch)
         for scale: CGFloat in [-0.25, 0, 0.3, 1.74, 4, 5] {
@@ -273,7 +354,7 @@ struct ResourceMapTests {
     }
 
     @Test func visibleRowsAreBoundedForInvalidScalesAndDistantColumns() {
-        var layout = DiagramLayout(size: CGSize(width: 880, height: 480), rows: 4, camera: .actualSize)
+        var layout = DiagramLayout(size: CGSize(width: 880, height: 480), metrics: symmetricMap(rows: 4), camera: .actualSize)
         for scale: CGFloat in [-0.25, 0, .nan, .infinity] {
             layout.camera.zoom = scale
             #expect(layout.visible(count: 3, rows: 4).isEmpty)
@@ -287,11 +368,11 @@ struct ResourceMapTests {
 
     @Test func draggingRespectsZoomAndKeepsTheGridFixed() {
         let size = CGSize(width: 920, height: 600)
-        var layout = DiagramLayout(size: size, rows: 3, camera: DiagramCamera(zoom: 2))
+        var layout = DiagramLayout(size: size, metrics: symmetricMap(rows: 3), camera: DiagramCamera(zoom: 2))
         let origin = layout.gridOrigin
-        let start = layout.position(1, rows: 3, input: true)
+        let start = layout.position(.branch(input: true, index: 1))
         layout.move(.branch(input: true, index: 1), by: CGSize(width: 32, height: -64))
-        #expect(layout.position(1, rows: 3, input: true) == CGPoint(x: start.x + 32, y: start.y - 64))
+        #expect(layout.position(.branch(input: true, index: 1)) == CGPoint(x: start.x + 32, y: start.y - 64))
         #expect(layout.center == origin)
         layout.move(.center, by: CGSize(width: 20, height: 60))
         #expect(layout.gridOrigin == origin)
@@ -309,25 +390,26 @@ struct ResourceMapTests {
     }
 
     @Test func connectorEndpointsFollowReversedAndVerticalCards() {
-        let center = CGPoint(x: 400, y: 300)
-        let branch = CGPoint(x: 700, y: 210)
-        let route = DiagramRoute(branch: branch, center: center, input: true, card: 200, scale: 1)
+        let center = CGRect(x: 300, y: 269, width: 200, height: 62)
+        let branch = CGRect(x: 600, y: 179, width: 120, height: 62)
+        let top = CGRect(x: 340, y: 69, width: 120, height: 62)
+        let route = DiagramRoute(branch: branch, center: center, input: true, scale: 1)
         #expect(!route.vertical)
         #expect(route.source == CGPoint(x: 600, y: 210))
         #expect(route.point(route.end.x, route.end.y) == CGPoint(x: 505, y: 300))
-        let above = DiagramRoute(branch: CGPoint(x: 400, y: 100), center: center, input: false, card: 200, scale: 1)
+        let above = DiagramRoute(branch: top, center: center, input: false, scale: 1)
         #expect(above.vertical)
         #expect(above.source == CGPoint(x: 400, y: 269))
         #expect(above.point(above.end.x, above.end.y) == CGPoint(x: 400, y: 136))
-        let incoming = DiagramRoute(branch: CGPoint(x: 400, y: 100), center: center, input: true, card: 200, scale: 1)
+        let incoming = DiagramRoute(branch: top, center: center, input: true, scale: 1)
         #expect(incoming.source == CGPoint(x: 400, y: 131))
         #expect(incoming.point(incoming.end.x, incoming.end.y) == CGPoint(x: 400, y: 264))
     }
 
     @Test(arguments: [DiagramCamera.zoomStep, DiagramCamera.actualSize.zoom, DiagramCamera.maximumZoom])
     func glassAndOutlineMoveTogetherAcrossTheCard(scale: CGFloat) {
-        var layout = DiagramLayout(size: CGSize(width: 1080, height: 660), rows: 1, camera: DiagramCamera(zoom: scale))
-        let frame = layout.cardRect(at: layout.center)
+        var layout = DiagramLayout(size: CGSize(width: 1080, height: 660), metrics: symmetricMap(rows: 1), camera: DiagramCamera(zoom: scale))
+        let frame = layout.frame(.center)
         let size = frame.size
         let local = CGRect(origin: .zero, size: size)
         let rest = layout.edge(.center, in: frame)
@@ -356,23 +438,23 @@ struct ResourceMapTests {
         let worker = Resource(id: .init(type: "worker", raw: "edge"), name: "edge", zone: nil, tags: nil)
         var map = ResourceMap(worker, rows: [])
         map.inputs = [MapEndpoint("example.test", "Domain", "globe"), MapEndpoint("api.example.test", "Domain", "globe")]
-        var layout = DiagramLayout(size: CGSize(width: 1080, height: 660), rows: 2, camera: .actualSize)
-        let inputs = DiagramColumn(map, input: true, layout: layout)
+        var layout = DiagramLayout(size: CGSize(width: 1080, height: 660), metrics: DiagramMetrics(map), camera: .actualSize)
+        let inputs = DiagramColumn(input: true, layout: layout)
         let branch = DiagramNode.branch(input: true, index: 0)
         let spine = inputs.route(1, in: layout).spine
-        layout.tilt = .at(.zero, in: layout.cardSize)
+        layout.tilt = .at(.zero, in: layout.frame(branch).size)
         layout.tilted = branch
         let incoming = inputs.route(0, in: layout)
-        let frame = layout.cardRect(at: layout.position(0, rows: 2, input: true))
+        let frame = layout.frame(branch)
         let anchor = CGPoint(x: frame.maxX, y: frame.midY)
         #expect(incoming.source == anchor.applying(layout.tilt.projection(in: frame)))
         #expect(incoming.spine == spine)
         #expect(layout.cardMask(columns: [inputs]).contains(incoming.source))
 
-        layout.move(branch, by: CGSize(width: layout.column, height: -200))
+        layout.move(branch, by: CGSize(width: layout.center.x - frame.midX, height: -200))
         layout.tilted = .center
         let above = inputs.route(0, in: layout)
-        let target = layout.cardRect(at: layout.center)
+        let target = layout.frame(.center)
         let top = CGPoint(x: target.midX, y: target.minY).applying(layout.tilt.projection(in: target))
         let tip = above.point(above.end.x, above.end.y)
         #expect(above.vertical)
@@ -382,7 +464,8 @@ struct ResourceMapTests {
 
     @Test func wireMeetsTheRingWithoutEnteringTheGlass() {
         for scale: CGFloat in [0.25, 1, 1.25, 3] {
-            let route = DiagramRoute(branch: CGPoint(x: 400 * scale, y: 0), center: .zero, input: false, card: 200, scale: scale)
+            let center = CGRect(x: 0, y: 0, width: 200 * scale, height: 62 * scale)
+            let route = DiagramRoute(branch: center.offsetBy(dx: 400 * scale, dy: 0), center: center, input: false, scale: scale)
             var path = Path()
             route.append(to: &path)
             let palette = DiagramPalette(scheme: .dark)
@@ -406,8 +489,8 @@ struct ResourceMapTests {
         let size = CGSize(width: 1080, height: 660)
         // Bring the second source ring into view at high zoom.
         let camera = DiagramCamera(zoom: 3, pan: CGSize(width: 348, height: 129))
-        let layout = DiagramLayout(size: size, rows: 4, camera: camera)
-        let columns = [true, false].map { DiagramColumn(map, input: $0, layout: layout) }
+        let layout = DiagramLayout(size: size, metrics: DiagramMetrics(map), camera: camera)
+        let columns = [true, false].map { DiagramColumn(input: $0, layout: layout) }
         let wires = DiagramWires(layout: layout, columns: columns, active: map.inputs[0])
         let port = try #require(wires.ports.first { $0.id == .input(1) })
         let weight = DiagramStroke.weight(at: layout.zoom)
@@ -431,11 +514,11 @@ struct ResourceMapTests {
         let worker = Resource(id: .init(type: "worker", raw: "edge"), name: "edge", zone: nil, tags: nil)
         var map = ResourceMap(worker, rows: [])
         map.inputs = [MapEndpoint("api.example.test", "Domain", "globe")]
-        let layout = DiagramLayout(size: CGSize(width: 1080, height: 660), rows: 1, camera: DiagramCamera(zoom: scale))
-        let columns = [DiagramColumn(map, input: true, layout: layout)]
+        let layout = DiagramLayout(size: CGSize(width: 1080, height: 660), metrics: DiagramMetrics(map), camera: DiagramCamera(zoom: scale))
+        let columns = [DiagramColumn(input: true, layout: layout)]
         let wires = DiagramWires(layout: layout, columns: columns, active: nil)
         let grid = wires.gridExclusions
-        let top = layout.center.y - layout.cardSize.height / 2
+        let top = layout.frame(.center).minY
         let half = DiagramStroke.weight(at: scale) / 2
         #expect(wires.cardBounds.contains(layout.center))
         #expect(!grid.contains(layout.center))
@@ -448,8 +531,8 @@ struct ResourceMapTests {
     @Test func idleCardsHaveNeutralBordersAndNoOrangeReflection() async {
         let row = TunnelRow(id: "sample", named: NamedTunnel(id: "sample", name: "Test"))
         let map = await ResourceMap.tunnel(row, api: nil, fixture: true)
-        let layout = DiagramLayout(size: CGSize(width: 1080, height: 660), rows: 4, camera: DiagramCamera(zoom: 1.25))
-        let columns = [true, false].map { DiagramColumn(map, input: $0, layout: layout) }
+        let layout = DiagramLayout(size: CGSize(width: 1080, height: 660), metrics: DiagramMetrics(map), camera: DiagramCamera(zoom: 1.25))
+        let columns = [true, false].map { DiagramColumn(input: $0, layout: layout) }
         let ports = DiagramPort.sources(columns, layout: layout, active: nil)
         let neutral = layout.outline(columns: columns, ports: ports, active: nil, border: .neutral)
         #expect(layout.outline(columns: columns, ports: ports, active: nil).isEmpty)
@@ -457,7 +540,7 @@ struct ResourceMapTests {
         #expect(neutral.contains(CGPoint(x: layout.center.x, y: layout.center.y - 31 * layout.zoom)))
         for column in columns {
             for index in column.indices {
-                let point = layout.position(index, rows: column.rows, input: column.input)
+                let point = layout.position(.branch(input: column.input, index: index))
                 #expect(neutral.contains(CGPoint(x: point.x, y: point.y - 31 * layout.zoom)))
             }
         }
@@ -470,8 +553,8 @@ struct ResourceMapTests {
         let map = await ResourceMap.tunnel(row, api: nil, fixture: true)
         for zoom: CGFloat in [1, 1.25, 2.35, 3, DiagramCamera.maximumZoom] {
             let camera = DiagramCamera(zoom: zoom, pan: CGSize(width: 0.41, height: 0.73))
-            let layout = DiagramLayout(size: CGSize(width: 961, height: 660), rows: 4, camera: camera)
-            let columns = [true, false].map { DiagramColumn(map, input: $0, layout: layout) }
+            let layout = DiagramLayout(size: CGSize(width: 961, height: 660), metrics: DiagramMetrics(map), camera: camera)
+            let columns = [true, false].map { DiagramColumn(input: $0, layout: layout) }
             let ports = DiagramPort.sources(columns, layout: layout, active: nil, displayScale: displayScale)
             let port = try #require(ports.first { $0.id == .center(.maxXEdge) })
             let weight = DiagramStroke.weight(at: zoom)
@@ -496,36 +579,38 @@ struct ResourceMapTests {
 
     @Test func glassPortsStraddleCardEdgesAndShareOneOriginPerSide() async throws {
         let map = await ResourceMap.tunnel(TunnelRow(id: "sample", named: NamedTunnel(id: "sample", name: "Test")), api: nil, fixture: true)
-        var layout = DiagramLayout(size: CGSize(width: 920, height: 650), rows: 4, camera: DiagramCamera(zoom: 1.25))
+        var layout = DiagramLayout(size: CGSize(width: 920, height: 650), metrics: DiagramMetrics(map), camera: DiagramCamera(zoom: 1.25))
         func ports() -> [DiagramPort] {
-            let columns = [true, false].map { DiagramColumn(map, input: $0, layout: layout) }
+            let columns = [true, false].map { DiagramColumn(input: $0, layout: layout) }
             return DiagramPort.sources(columns, layout: layout, active: map.outputs[1])
         }
         let initial = ports()
         #expect(initial.count == map.inputs.count + 1)
         let shared = try #require(initial.first { $0.id == .center(.maxXEdge) })
         #expect(shared.highlighted)
-        #expect(abs(shared.point.x - (layout.center.x + layout.card * layout.zoom / 2)) <= 0.25)
+        #expect(abs(shared.point.x - layout.frame(.center).maxX) <= 0.25)
         let input = try #require(initial.first { $0.id == .input(1) })
         #expect(input.highlighted)
-        #expect(abs(input.point.x - (layout.position(1, rows: 4, input: true).x + layout.card * layout.zoom / 2)) <= 0.25)
-        layout.move(.branch(input: false, index: 1), by: CGSize(width: -layout.column, height: -200))
+        #expect(abs(input.point.x - layout.frame(.branch(input: true, index: 1)).maxX) <= 0.25)
+        let output = DiagramNode.branch(input: false, index: 1)
+        layout.move(output, by: CGSize(width: layout.center.x - layout.position(output).x, height: -200))
         let moved = ports()
         #expect(moved.count == map.inputs.count + 2)
         let top = try #require(moved.first { $0.id == .center(.minYEdge) })
         #expect(top.highlighted)
         #expect(top.point.x == layout.center.x)
-        #expect(abs(top.point.y - (layout.center.y - layout.cardSize.height / 2)) <= 0.25)
+        #expect(abs(top.point.y - layout.frame(.center).minY) <= 0.25)
     }
 
     @Test(arguments: [0.25, 1.25, 2.35, 3] as [CGFloat])
     func selectedOutlineStopsAtHorizontalAndVerticalRings(scale: CGFloat) async throws {
         let row = TunnelRow(id: "sample", named: NamedTunnel(id: "sample", name: "Test"))
         let map = await ResourceMap.tunnel(row, api: nil, fixture: true)
-        var layout = DiagramLayout(size: CGSize(width: 920, height: 650), rows: 4, camera: DiagramCamera(zoom: scale))
+        var layout = DiagramLayout(size: CGSize(width: 920, height: 650), metrics: DiagramMetrics(map), camera: DiagramCamera(zoom: scale))
         let active = map.inputs[0]
-        layout.move(.branch(input: false, index: 0), by: CGSize(width: -layout.column, height: 0))
-        let columns = [true, false].map { DiagramColumn(map, input: $0, layout: layout) }
+        let output = DiagramNode.branch(input: false, index: 0)
+        layout.move(output, by: CGSize(width: layout.center.x - layout.position(output).x, height: 0))
+        let columns = [true, false].map { DiagramColumn(input: $0, layout: layout) }
         let ports = DiagramPort.sources(columns, layout: layout, active: active)
         let outline = layout.outline(columns: columns, ports: ports, active: active)
         let input = try #require(ports.first { $0.id == .input(0) })
@@ -536,7 +621,7 @@ struct ResourceMapTests {
             #expect(!reflection.contains(port.point))
         }
         let half = DiagramStroke.weight(at: scale) / 2
-        let frame = CGRect(origin: .zero, size: layout.cardSize)
+        let frame = CGRect(origin: .zero, size: layout.frame(.center).size)
         let face = layout.glassFace(.center, in: frame)
         #expect(face.boundingRect.minY > half)
         #expect(face.boundingRect.maxX < frame.maxX - half)
@@ -552,18 +637,18 @@ struct ResourceMapTests {
 
     @Test func fitIncludesCardsMovedOutsideTheViewport() async {
         let map = await ResourceMap.tunnel(TunnelRow(id: "sample", named: NamedTunnel(id: "sample", name: "Test")), api: nil, fixture: true)
-        var layout = DiagramLayout(size: CGSize(width: 920, height: 600), rows: 4, camera: nil)
+        var layout = DiagramLayout(size: CGSize(width: 920, height: 600), metrics: DiagramMetrics(map), camera: nil)
         layout.move(.branch(input: false, index: 1), by: CGSize(width: 1800, height: -930))
         layout.move(.center, by: CGSize(width: -830, height: 1400))
-        let columns = [true, false].map { DiagramColumn(map, input: $0, layout: layout) }
-        layout.camera = layout.fitted(to: columns)
+        let columns = [true, false].map { DiagramColumn(input: $0, layout: layout) }
+        layout.camera = layout.fitted()
         #expect(layout.viewport.width > layout.center.x && layout.center.x > 0)
         #expect(layout.viewport.height - 60 > layout.center.y && layout.center.y > 0)
         for column in columns {
             for i in column.items.indices {
-                let point = layout.position(i, rows: column.rows, input: column.input)
-                #expect(point.x + layout.card * layout.zoom / 2 <= layout.viewport.width)
-                #expect(point.y >= 31 * layout.zoom && point.y <= layout.viewport.height - 60)
+                let frame = layout.frame(.branch(input: column.input, index: i))
+                #expect(frame.minX >= 0 && frame.maxX <= layout.viewport.width)
+                #expect(frame.minY >= 0 && frame.maxY <= layout.viewport.height - 60)
             }
         }
     }
@@ -645,13 +730,13 @@ struct ResourceMapTests {
     @Test func tunnelBranchesAlignAndHighlightOnlyTheirMatchingOrigin() async {
         let row = TunnelRow(id: "sample", named: NamedTunnel(id: "sample", name: "Development"))
         let map = await ResourceMap.tunnel(row, api: nil, fixture: true)
-        let layout = DiagramLayout(size: CGSize(width: 800, height: 530), rows: map.inputs.count, camera: nil)
-        let left = DiagramColumn(map, input: true, layout: layout)
-        let right = DiagramColumn(map, input: false, layout: layout)
+        let layout = DiagramLayout(size: CGSize(width: 800, height: 530), metrics: DiagramMetrics(map), camera: nil)
+        let left = DiagramColumn(input: true, layout: layout)
+        let right = DiagramColumn(input: false, layout: layout)
         #expect(left.visible.count == 4)
         #expect(right.visible.count == 3)
         for i in right.visible {
-            #expect(layout.position(i, rows: left.rows, input: true).y == layout.position(i, rows: right.rows, input: false).y)
+            #expect(layout.position(.branch(input: true, index: i)).y == layout.position(.branch(input: false, index: i)).y)
             #expect(right.items[i].linked(to: left.items[i]))
             #expect(!right.items[i].linked(to: left.items.last))
             #expect(!right.items[i].linked(to: nil))

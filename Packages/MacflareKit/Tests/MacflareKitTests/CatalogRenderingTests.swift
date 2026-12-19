@@ -120,6 +120,7 @@ struct DiagnosticsCatalogReferences {
                 form.preview = true
                 form.dns = false
                 try capture(TunnelSheet(form: form), name: "tunnel-delete-access", width: 580, height: 410, scheme: scheme)
+                try captureDiagram(ConnectionDiagram(map: .dnsSample), name: "resource-map-dns", width: 946, height: 298, scheme: scheme)
                 try captureDiagram(ConnectionDiagram(map: ResourceMapExample.partial.map), name: "resource-map-partial",
                                    width: 780, height: 400, scheme: scheme)
                 try captureDiagram(ConnectionDiagram(map: ResourceMapExample.empty.map), name: "resource-map-empty",

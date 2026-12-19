@@ -9,7 +9,6 @@ import SwiftUI
 
 struct DiagramColumn {
     let items: [MapEndpoint]
-    let rows: Int
     let input: Bool
     let visible: Range<Int>
     let moved: [Int]
@@ -29,19 +28,17 @@ struct DiagramColumn {
     }
 
     func route(_ index: Int, in layout: DiagramLayout) -> DiagramRoute {
-        let point = layout.position(index, rows: rows, input: input)
-        return DiagramRoute(branch: point, center: layout.center, input: input, card: layout.card, scale: layout.zoom,
-                            branchTilt: layout.tilt(for: .branch(input: input, index: index)), centerTilt: layout.tilt(for: .center))
+        let node = DiagramNode.branch(input: input, index: index)
+        return DiagramRoute(branch: layout.frame(node), center: layout.frame(.center), input: input, scale: layout.zoom,
+                            branchTilt: layout.tilt(for: node), centerTilt: layout.tilt(for: .center))
     }
 
-    init(_ map: ResourceMap, input: Bool, layout: DiagramLayout) {
+    init(input: Bool, layout: DiagramLayout) {
         self.input = input
+        let map = layout.metrics.map
         items = input ? map.inputs : map.outputs
-        // Tunnel ingress rules appear in order before any private routes.
-        let paired = !input && map.outputs.first?.pair != nil && map.inputs.first?.pair == map.outputs.first?.pair
-        rows = paired ? map.inputs.count : items.count
         let count = items.count
-        visible = layout.visible(count: count, rows: rows)
+        visible = layout.visible(count: count, rows: layout.metrics.rows(input: input))
         moved = layout.offsets.keys.compactMap { node in
             guard case let .branch(side, index) = node, side == input, index < count else { return nil }
             return index
@@ -205,7 +202,7 @@ struct DiagramWires: View {
             let stroke = DiagramStroke(scale: layout.zoom, highlighted: highlight, palette: palette)
             var lines = context
             if layout.overview {
-                if !highlight { drawThumbnail(at: layout.center, color: palette.selection, in: &lines) }
+                if !highlight { drawThumbnail(.center, color: palette.selection, in: &lines) }
             } else {
                 // Clip only the lines. Clipping a circle to its own edge flattens its rim.
                 lines.clip(to: cardBounds, options: .inverse)
@@ -215,8 +212,7 @@ struct DiagramWires: View {
             for column in columns {
                 for index in column.wireIndices where !highlight || column.items[index].linked(to: item) {
                     if layout.overview {
-                        let point = layout.position(index, rows: column.rows, input: column.input)
-                        drawThumbnail(at: point, color: highlight ? palette.selection : .secondary, in: &lines)
+                        drawThumbnail(.branch(input: column.input, index: index), color: highlight ? palette.selection : .secondary, in: &lines)
                     }
                     let route = column.route(index, in: layout)
                     if highlight, route.hasRoom {
@@ -247,8 +243,8 @@ struct DiagramWires: View {
     }
 
     // At a full-map scale, thousands of individual glass controls can be smaller than a pixel.
-    private func drawThumbnail(at point: CGPoint, color: Color, in context: inout GraphicsContext) {
-        let rect = layout.cardRect(at: point)
+    private func drawThumbnail(_ node: DiagramNode, color: Color, in context: inout GraphicsContext) {
+        let rect = layout.frame(node)
         context.fill(Path(roundedRect: rect, cornerRadius: rect.height / 5), with: .color(color))
     }
 }
@@ -328,22 +324,22 @@ struct DiagramRoute {
     let scale: CGFloat
     let spine: CGFloat
 
-    init(branch: CGPoint, center: CGPoint, input: Bool, card: CGFloat, scale: CGFloat,
+    init(branch: CGRect, center: CGRect, input: Bool, scale: CGFloat,
          branchTilt: DiagramTilt = DiagramTilt(), centerTilt: DiagramTilt = DiagramTilt()) {
         let source = input ? branch : center
         let target = input ? center : branch
-        let vertical = abs(source.x - target.x) < (card + 28) * scale && abs(source.y - target.y) > 80 * scale
-        let distance = vertical ? target.y - source.y : target.x - source.x
+        let clearance = abs(target.midX - source.midX) - (source.width + target.width) / 2
+        let vertical = clearance < 28 * scale && abs(source.midY - target.midY) > 80 * scale
+        let distance = vertical ? target.midY - source.midY : target.midX - source.midX
         let sign: CGFloat = distance < 0 ? -1 : 1
-        let size = CGSize(width: card * scale, height: DiagramLayout.cardHeight * scale)
-        func attachment(_ point: CGPoint, side: CGFloat, tilt: DiagramTilt) -> CGPoint {
-            let rect = CGRect(x: point.x - size.width / 2, y: point.y - size.height / 2, width: size.width, height: size.height)
-            let anchor = vertical ? CGPoint(x: point.x, y: point.y + side * size.height / 2)
-                : CGPoint(x: point.x + side * size.width / 2, y: point.y)
-            return anchor.applying(tilt.projection(in: rect))
+        func attachment(_ rect: CGRect, side: CGFloat) -> CGPoint {
+            vertical ? CGPoint(x: rect.midX, y: side > 0 ? rect.maxY : rect.minY)
+                : CGPoint(x: side > 0 ? rect.maxX : rect.minX, y: rect.midY)
         }
-        let from = attachment(source, side: sign, tilt: input ? branchTilt : centerTilt)
-        let to = attachment(target, side: -sign, tilt: input ? centerTilt : branchTilt)
+        let origin = attachment(source, side: sign)
+        let destination = attachment(target, side: -sign)
+        let from = origin.applying((input ? branchTilt : centerTilt).projection(in: source))
+        let to = destination.applying((input ? centerTilt : branchTilt).projection(in: target))
         let gap = 5 * scale
         self.vertical = vertical
         self.direction = sign
@@ -351,7 +347,7 @@ struct DiagramRoute {
         start = CGPoint(x: (vertical ? from.y : from.x) * sign, y: vertical ? from.x : from.y)
         end = CGPoint(x: (vertical ? to.y : to.x) * sign - gap, y: vertical ? to.x : to.y)
         // Keep shared elbows together even when just one branch tilts.
-        let sum = vertical ? source.y + target.y : source.x + target.x
+        let sum = vertical ? origin.y + destination.y : origin.x + destination.x
         spine = (sum * sign + DiagramStroke.portRadius(at: scale) - gap) / 2
     }
 
