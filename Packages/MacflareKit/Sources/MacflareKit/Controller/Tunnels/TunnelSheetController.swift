@@ -55,6 +55,7 @@ final class TunnelSheetController {
     private(set) var committed = false
     var confirmation = ""
     private(set) var busy = false
+    private var previewReads = Set<String>()
     private(set) var loaded = false
     private(set) var message: String?
     private(set) var instructions: String?
@@ -83,6 +84,45 @@ final class TunnelSheetController {
 
     var oldRoute: PrivateRoute? { routes.first { $0.id == selection } }
 
+    private var saveScopes: Set<String> {
+        switch action {
+        case .create, .rename, .config, .routes, .delete:
+            return CloudflareWriteAccess(tunnels: !committed, dns: !changes.isEmpty).scopes
+        case .file:
+            return CloudflareWriteAccess(dns: !changes.isEmpty).scopes
+        case .quick, .connect, .boot, .remove:
+            return []
+        }
+    }
+
+    var blockedByConnectors: Bool {
+        preview && !committed && deleting != nil && !connectors.isEmpty
+    }
+
+    /// Ask only for writes in the reviewed plan. Looking up aliases does not require DNS Write.
+    var missingScopes: Set<String> {
+        guard account != nil, !blockedByConnectors else { return [] }
+        let granted = auth.grantedScopes ?? []
+        if preview { return saveScopes.subtracting(granted) }
+        if !loaded { return previewReads.subtracting(granted) }
+        return dns && canEditDNS ? previewReads.subtracting(granted) : []
+    }
+
+    func updateAccess() async {
+        let scopes = missingScopes
+        guard let account, !scopes.isEmpty else { return }
+        await execute {
+            await auth.updateAccess(account: account.id, tunnelScopes: scopes)
+            try Task.checkCancellation()
+            guard scopes.isSubset(of: auth.grantedScopes ?? []) else {
+                message = auth.accountError ?? "Access was not updated. Your draft has been kept."
+                return
+            }
+            // A permission change must never resume a write on the user's behalf.
+            if !loaded { try await loadDraft() }
+        }
+    }
+
     func render(_ value: TunnelValue) -> String {
         localFile == nil ? value.json : TunnelYAML.encode(value) + "\n"
     }
@@ -98,7 +138,7 @@ final class TunnelSheetController {
     }
 
     func advance(saving: Bool) async -> Bool {
-        guard loaded, latest == nil, instructions == nil, saving == preview else { return false }
+        guard loaded, latest == nil, instructions == nil, saving == preview, !blockedByConnectors else { return false }
         var finished = false
         await execute {
             if preview { finished = try await save() }
@@ -121,6 +161,7 @@ final class TunnelSheetController {
     }
 
     private func loadDraft() async throws {
+        previewReads = []
         switch action {
         case let .file(file):
             localFile = file
@@ -129,14 +170,17 @@ final class TunnelSheetController {
         case let .rename(item): name = item.name
         case let .config(item):
             guard let api else { throw TunnelProblem.invalid }
+            previewReads = ["argotunnel.read"]
             base = try await api.config(item.id)
             draft = base.json
         case let .routes(item), let .delete(item):
             guard let api else { throw TunnelProblem.invalid }
+            previewReads = ["argotunnel.read"]
             routes = try await api.routes(item.id)
             if deleting != nil, item.remote { base = try await api.config(item.id) }
         default: break
         }
+        previewReads = []
         loaded = true
     }
 
@@ -160,6 +204,7 @@ final class TunnelSheetController {
     }
 
     private func prepare() async throws {
+        previewReads = []
         changes = []
         prepared = nil
         switch action {
@@ -181,7 +226,8 @@ final class TunnelSheetController {
             guard prepared["tunnel"]?.text == current.tunnel else { throw TunnelProblem.invalid }
             if !prepared.routes.isEmpty { try await ConnectorRunner.shared.validate(draft) }
             if canEditDNS && dns, let account, base.hosts != prepared.hosts {
-                let reader = try await auth.tunnelAPI(account.id, requiring: ["zone.read", "dns.read", "argotunnel.read"])
+                previewReads = ["zone.read", "dns.read", "argotunnel.read"]
+                let reader = try await auth.tunnelAPI(account.id, requiring: previewReads)
                 let row = try await reader.tunnel(file.tunnel)
                 guard !row.remote else { throw TunnelProblem("Use Cloudflare Configuration for this tunnel’s public routes.") }
                 changes = try await reader.dnsPlan(id: file.tunnel, from: base.hosts, to: prepared.hosts)
@@ -190,17 +236,21 @@ final class TunnelSheetController {
             guard let api else { throw TunnelProblem.invalid }
             if deleting != nil {
                 connectors = try await api.connectors(row.id)
+                if !connectors.isEmpty {
+                    preview = true
+                    return
+                }
             } else {
                 try reconcile(await api.config(row.id))
                 guard latest == nil else { return }
             }
-            if dns, deleting != nil {
-                let reader = try await auth.tunnelAPI(api.account, requiring: ["zone.read", "dns.read"])
-                changes = try await reader.linkedDNS(row.id)
-            } else if dns {
-                let hosts = prepared?.hosts ?? []
-                if base.hosts != hosts {
-                    let reader = try await auth.tunnelAPI(api.account, requiring: ["zone.read", "dns.read"])
+            let hosts = prepared?.hosts ?? []
+            if dns && (deleting != nil || base.hosts != hosts) {
+                previewReads = ["zone.read", "dns.read"]
+                let reader = try await auth.tunnelAPI(api.account, requiring: previewReads)
+                if deleting != nil {
+                    changes = try await reader.linkedDNS(row.id)
+                } else {
                     changes = try await reader.dnsPlan(id: row.id, from: base.hosts, to: hosts)
                 }
             }
@@ -210,6 +260,7 @@ final class TunnelSheetController {
             else { throw TunnelProblem("Check the route and virtual network.") }
         default: break
         }
+        previewReads = []
         preview = latest == nil
     }
 
@@ -230,7 +281,7 @@ final class TunnelSheetController {
             guard let file = localFile else { throw TunnelProblem.invalid }
             let writer: TunnelAPI?
             if !changes.isEmpty, let account, canEditDNS {
-                writer = try await auth.tunnelAPI(account.id, requiring: ["zone.read", "dns.read", "dns.write"])
+                writer = try await auth.tunnelAPI(account.id, requiring: saveScopes)
             } else {
                 guard changes.isEmpty else { throw TunnelProblem.changed }
                 writer = nil
@@ -260,9 +311,7 @@ final class TunnelSheetController {
             try runner.forget(row.id)
         default:
             guard let account else { throw TunnelProblem.invalid }
-            var scopes: Set<String> = ["argotunnel.read", "argotunnel.write"]
-            if !changes.isEmpty { scopes.formUnion(["dns.read", "dns.write", "zone.read"]) }
-            let writer = try await auth.tunnelAPI(account.id, requiring: scopes)
+            let writer = try await auth.tunnelAPI(account.id, requiring: saveScopes)
             if !committed {
                 guard try await saveCloud(writer) else { return false }
                 committed = true

@@ -76,7 +76,7 @@ struct TunnelsWorkspace: View {
         .toolbar { controls }
         .sheet(item: $action, onDismiss: controller.refresh) { action in
             if let auth = controller.auth {
-                TunnelSheet(action: action, account: controller.account, auth: auth)
+                TunnelSheet(form: TunnelSheetController(action: action, account: controller.account, auth: auth))
             }
         }
         .task(id: controller.revision) { await controller.load() }
@@ -112,8 +112,10 @@ struct TunnelsWorkspace: View {
             }
         }
         if let auth = controller.auth, !auth.state.isSignedIn {
-            ToolbarItem(id: "tunnel-sign-in") {
-                Button("Sign In") { Task { await auth.signIn() } }.disabled(!auth.hasRegistration)
+            ToolbarItemGroup {
+                SignInPermissions(auth: auth)
+                Button("Sign In") { Task { await auth.signIn() } }
+                    .disabled(!auth.hasRegistration || auth.state.isAuthenticating)
             }
         }
         ToolbarItem(id: "tunnel-map") {
@@ -264,6 +266,13 @@ struct TunnelsWorkspace: View {
                         ForEach(row.files) { file in
                             Button("Start \(file.url.lastPathComponent)") { controller.start(row, file: file) }
                         }
+                    } else if row.files.isEmpty, row.named?.remote == true, row.savedName == nil,
+                              let auth = controller.auth, let account = controller.account,
+                              !CloudflareWriteAccess(tunnels: true).scopes.isSubset(of: auth.grantedScopes ?? []) {
+                        Button("Update Access") {
+                            Task { await auth.updateAccess(account: account.id, tunnelScopes: CloudflareWriteAccess(tunnels: true).scopes) }
+                        }
+                        .disabled(auth.updatingAccess)
                     } else {
                         Button("Start on This Mac") { controller.start(row, file: row.files.first) }.disabled(!controller.available)
                     }

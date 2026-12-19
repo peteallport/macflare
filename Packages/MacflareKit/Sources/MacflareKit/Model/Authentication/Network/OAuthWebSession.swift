@@ -26,6 +26,7 @@ enum OAuthError: Error, LocalizedError, Equatable {
     case missingAuthorizationCode
     case sessionExpired
     case invalidGrant
+    case invalidScope
     case invalidTokenResponse
     case server(String)
 
@@ -47,6 +48,8 @@ enum OAuthError: Error, LocalizedError, Equatable {
             return "Cloudflare did not return an authorization code."
         case .sessionExpired, .invalidGrant:
             return "Your Cloudflare session has expired. Please sign in again."
+        case .invalidScope:
+            return "The Cloudflare OAuth client doesn’t support a requested permission. Check its registered scopes or choose fewer permissions."
         case .invalidTokenResponse:
             return "Cloudflare returned an incomplete or invalid session. Please try signing in again."
         case .server(let message):

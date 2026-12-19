@@ -34,7 +34,7 @@ Use short-lived feature branches and pull requests into `main`; there is no sepa
 
 ## Cloudflare sign-in
 
-[Configure Cloudflare sign-in](Docs/authentication.md) to load accounts and browse resources and manage tags. Macflare uses PKCE. Provisioned builds save sessions in Keychain. Ad hoc builds keep them in memory until you quit.
+[Configure Cloudflare sign-in](Docs/authentication.md) to load accounts and browse resources. Choose **Write Access** before signing in to request tunnel, DNS, and tag permissions together. Existing sessions can use **Update Access** when a permission is missing. Provisioned builds save sessions in Keychain. Ad hoc builds keep them in memory until you quit.
 
 ## Tunnels
 
@@ -72,7 +72,7 @@ Macflare joins [Resource Tagging](https://developers.cloudflare.com/resource-tag
 
 Select one or more resources and use **Actions** or the row context menu to edit names, manage tags, copy rows, or preview deletion. Each resource counts once across tag groups. For deletion, type the exact phrase shown (for example, `delete 3 records`) to enable **Preview** and **Save on This Mac**. **Preview** keeps changes in the current window. Filters match both the original and previewed rows. **Discard Changes** drops unsaved edits.
 
-In Live mode, **Save** sends tag changes to Cloudflare. Approve **Tag Write** when prompted. Macflare checks current tags before writing and stops a bulk save at the first failure. Confirmed changes remain on Cloudflare. **Preview Earlier Tags** lets you review matching edits from older builds before sending them. Sample data supports previews only for tags.
+In Live mode, **Save** sends tag changes to Cloudflare with Tag Write access. Macflare checks current tags before writing and stops a bulk save at the first failure. Confirmed changes remain on Cloudflare. **Preview Earlier Tags** lets you review matching edits from older builds before sending them. Sample data supports previews only for tags.
 
 Renaming and hiding resources with **Save on This Mac** affects this Mac only. **Restore Cloudflare Data** clears those changes and any earlier saved previews. It cannot undo Cloudflare writes.
 

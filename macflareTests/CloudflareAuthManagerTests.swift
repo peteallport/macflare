@@ -713,6 +713,122 @@ struct CloudflareAuthManagerTests {
         #expect(urls.last?.query?.contains("page=2") == true)
     }
 
+    @Test func initialWriteSelectionSurvivesRefreshAndRestoreWithoutAnotherBrowser() async throws {
+        let issued = OAuthStubResponse(status: 200, body: #"{"access_token":"initial","refresh_token":"refresh","expires_in":3600}"#)
+        let rotated = OAuthStubResponse(status: 200, body: #"{"access_token":"rotated","expires_in":3600}"#)
+        let fixture = makeFixture(responses: [issued, .accounts, rotated])
+        let selection = CloudflareWriteAccess(tunnels: true, dns: true, tags: true)
+        fixture.manager.signInAccess = selection
+        await fixture.manager.signIn()
+        let url = try #require(fixture.authorizer.authorizationURL)
+        let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems
+        let sent = try #require(query?.first { $0.name == "scope" }?.value)
+        #expect(Set(sent.split(separator: " ").map(String.init)) == selection.scopes.union(["offline_access", "account-settings.read"]))
+        #expect(try await fixture.manager.validAccessToken(forceRefresh: true) == "rotated")
+        _ = try await fixture.manager.tunnelAPI("account-one", requiring: selection.scopes)
+        #expect(fixture.authorizer.attempts == 1)
+        let stored = try #require(fixture.store.token)
+        let reopened = makeFixture(token: stored, responses: [.accounts])
+        await reopened.manager.restore()
+        _ = try await reopened.manager.tunnelAPI("account-one", requiring: selection.scopes)
+        #expect(reopened.manager.canWriteTags)
+        #expect(reopened.authorizer.attempts == 0)
+    }
+
+    @Test func declinedWriteNeverPromptsAgainOnAnOperation() async throws {
+        let fixture = makeFixture(responses: [.refreshed, .accounts])
+        fixture.manager.signInAccess = CloudflareWriteAccess(tunnels: true, dns: true)
+        await fixture.manager.signIn()
+        for _ in 0 ..< 2 {
+            await #expect(throws: TunnelProblem.self) {
+                try await fixture.manager.tunnelAPI("account-one", requiring: ["argotunnel.write"])
+            }
+        }
+        #expect(fixture.authorizer.attempts == 1)
+        #expect(fixture.manager.grantedScopes == ["account-settings.read", "offline_access"])
+        #expect(await fixture.server.requests.count == 2)
+    }
+
+    @Test(arguments: [false, true])
+    func deleteFromCloudflareSeparatesConsentFromConfirmation(hasWrite: Bool) async throws {
+        let id = UUID().uuidString
+        let row = NamedTunnel(id: id, name: "Demo", status: "inactive")
+        let empty = OAuthStubResponse(status: 200, body: #"{"success":true,"result":[],"result_info":{"total_count":30,"total_pages":1}}"#)
+        let zones = OAuthStubResponse(status: 200, body: #"{"success":true,"result":[{"id":"zone","name":"example.test"}],"result_info":{"total_count":25,"total_pages":1}}"#)
+        let lookup = OAuthStubResponse(status: 200, body: #"{"success":true,"result":{"id":"\#(id)","name":"Demo","status":"inactive"}}"#)
+        let grant = OAuthStubResponse(status: 200, body: #"{"access_token":"updated","scope":"account-settings.read argotunnel.read argotunnel.write zone.read dns.read","expires_in":3600}"#)
+        let token = AuthToken(accessToken: "old", refreshToken: nil, tokenType: "Bearer",
+                              scope: "account-settings.read argotunnel.read zone.read dns.read" + (hasWrite ? " argotunnel.write" : ""),
+                              expiresAt: Self.instant.addingTimeInterval(3600))
+        let access: [OAuthStubResponse] = hasWrite ? [] : [grant, .accounts]
+        let fixture = makeFixture(token: token, responses: [.accounts, empty, empty, empty, zones, empty]
+            + access + [zones, empty, lookup, empty, empty, empty, lookup])
+        await fixture.manager.restore()
+        let account = try #require(fixture.manager.accounts.first)
+        let form = TunnelSheetController(action: .delete(row), account: account, auth: fixture.manager)
+        await form.load()
+        _ = await form.advance(saving: false)
+        #expect(form.preview)
+        #expect(form.missingScopes == (hasWrite ? [] : ["argotunnel.write"]))
+        #expect(fixture.authorizer.attempts == 0)
+        if !hasWrite {
+            fixture.authorizer.callback = .cancelled
+            await form.updateAccess()
+            #expect(form.preview && form.message != nil)
+            #expect(fixture.store.token == token)
+            fixture.authorizer.callback = .valid
+            await form.updateAccess()
+        }
+        #expect(form.missingScopes.isEmpty)
+        #expect(form.preview && !form.committed)
+        #expect(await fixture.server.requests.allSatisfy { $0.httpMethod != "DELETE" })
+        form.confirmation = "Demo"
+        #expect(await form.advance(saving: true))
+        #expect(await fixture.server.requests.filter { $0.httpMethod == "DELETE" }.count == 1)
+        #expect(fixture.authorizer.attempts == (hasWrite ? 0 : 2))
+    }
+
+    @Test func deletionWithAliasesCombinesBothWritesInOneExplicitRequest() async throws {
+        let id = UUID().uuidString.lowercased()
+        let row = NamedTunnel(id: id, name: "Demo", status: "inactive")
+        let empty = OAuthStubResponse(status: 200, body: #"{"success":true,"result":[]}"#)
+        let zones = OAuthStubResponse(status: 200, body: #"{"success":true,"result":[{"id":"zone","name":"example.test"}]}"#)
+        let aliases = OAuthStubResponse(status: 200, body: #"{"success":true,"result":[{"id":"record","type":"CNAME","name":"alias.example.test","content":"\#(id).cfargotunnel.com"}],"result_info":{"total_count":50,"total_pages":1}}"#)
+        let grant = OAuthStubResponse(status: 200, body: #"{"access_token":"granted","expires_in":3600}"#)
+        let existing = AuthToken(accessToken: "old", refreshToken: nil, tokenType: "Bearer",
+                                 scope: "account-settings.read argotunnel.read zone.read dns.read",
+                                 expiresAt: Self.instant.addingTimeInterval(3600))
+        let fixture = makeFixture(token: existing, responses: [.accounts, empty, empty, empty, zones, aliases, grant, .accounts])
+        await fixture.manager.restore()
+        let form = TunnelSheetController(action: .delete(row), account: fixture.manager.accounts.first, auth: fixture.manager)
+        await form.load()
+        _ = await form.advance(saving: false)
+        #expect(form.missingScopes == ["argotunnel.write", "dns.write"])
+        #expect(fixture.authorizer.attempts == 0)
+        await form.updateAccess()
+        #expect(fixture.authorizer.attempts == 1)
+        #expect(form.missingScopes.isEmpty)
+        #expect(form.preview && !form.committed)
+        #expect(form.changes.map(\.id) == ["alias.example.test"])
+        #expect(await fixture.server.requests.allSatisfy { $0.httpMethod != "DELETE" })
+    }
+
+    @Test func activeConnectorBlocksDeletionBeforeAnyAuthorization() async throws {
+        let row = NamedTunnel(id: UUID().uuidString, name: "Demo", status: "healthy")
+        let empty = OAuthStubResponse(status: 200, body: #"{"success":true,"result":[]}"#)
+        let active = OAuthStubResponse(status: 200, body: #"{"success":true,"result":[{"id":"connector"}]}"#)
+        let fixture = makeFixture(token: token(), responses: [.accounts, empty, empty, active])
+        await fixture.manager.restore()
+        let form = TunnelSheetController(action: .delete(row), account: fixture.manager.accounts.first, auth: fixture.manager)
+        await form.load()
+        _ = await form.advance(saving: false)
+        #expect(form.blockedByConnectors)
+        form.confirmation = row.name
+        #expect(!(await form.advance(saving: true)))
+        #expect(fixture.authorizer.attempts == 0)
+        #expect(await fixture.server.requests.allSatisfy { $0.httpMethod == "GET" })
+    }
+
     @Test func tunnelConsentDoesNotDropPreviousAccess() async throws {
         let grant = OAuthStubResponse(status: 200, body: #"{"access_token":"test-replacement","token_type":"Bearer","scope":"argotunnel.read argotunnel.write account-settings.read","expires_in":3600}"#)
         let fixture = makeFixture(token: token(), responses: [.accounts, grant, .accounts, .refreshed])
@@ -1052,11 +1168,13 @@ private final class OAuthTestAuthorizer: OAuthRedirectAuthorizing {
     }
 
     var callback: Callback = .valid
+    private(set) var attempts = 0
     var gate: OAuthTestGate?
     private(set) var authorizationURL: URL?
     private(set) var callbackScheme: String?
 
     func authorize(url: URL, callbackScheme: String) async throws -> URL {
+        attempts += 1
         authorizationURL = url
         self.callbackScheme = callbackScheme
         if let gate { await gate.wait() }

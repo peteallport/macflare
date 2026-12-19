@@ -694,6 +694,26 @@
         }
       }
     },
+    "Cloudflare Tunnel Read": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cloudflare Tunnel Read"
+          }
+        }
+      }
+    },
+    "Cloudflare Tunnel Write": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cloudflare Tunnel Write"
+          }
+        }
+      }
+    },
     "Cloudflare denied some listings. Check account roles, zone access, and product availability.": {
       "localizations": {
         "en": {
@@ -1080,6 +1100,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Current"
+          }
+        }
+      }
+    },
+    "DNS Read": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "DNS Read"
+          }
+        }
+      }
+    },
+    "DNS Write": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "DNS Write"
           }
         }
       }
@@ -1916,12 +1956,32 @@
         }
       }
     },
+    "Manage DNS": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Manage DNS"
+          }
+        }
+      }
+    },
     "Manage Tags": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Manage Tags"
+          }
+        }
+      }
+    },
+    "Manage Tunnels": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Manage Tunnels"
           }
         }
       }
@@ -2696,6 +2756,16 @@
         }
       }
     },
+    "Requires %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Requires %@"
+          }
+        }
+      }
+    },
     "Reset": {
       "localizations": {
         "en": {
@@ -2996,16 +3066,6 @@
         }
       }
     },
-    "Save updates tags in Cloudflare. You may be asked to allow Tag Write.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Save updates tags in Cloudflare. You may be asked to allow Tag Write."
-          }
-        }
-      }
-    },
     "Saved Domain": {
       "localizations": {
         "en": {
@@ -3032,6 +3092,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Saving Tags to Cloudflare"
+          }
+        }
+      }
+    },
+    "Saving tags requires Tag Write access.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saving tags requires Tag Write access."
           }
         }
       }
@@ -3516,6 +3586,16 @@
         }
       }
     },
+    "Stop the active connectors, then preview deletion again.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stop the active connectors, then preview deletion again."
+          }
+        }
+      }
+    },
     "Stop this connector in the app that started it.": {
       "localizations": {
         "en": {
@@ -3996,6 +4076,16 @@
         }
       }
     },
+    "Write Access": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Write Access"
+          }
+        }
+      }
+    },
     "YAML": {
       "localizations": {
         "en": {
@@ -4013,6 +4103,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Your Draft"
+          }
+        }
+      }
+    },
+    "Zone Read": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zone Read"
           }
         }
       }

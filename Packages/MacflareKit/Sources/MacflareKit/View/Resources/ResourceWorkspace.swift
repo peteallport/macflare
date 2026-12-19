@@ -28,6 +28,7 @@ struct ResourceWorkspace: View {
     @State private var local = LocalResourceChanges()
     @State private var tagSave: TagSaveRequest?
     @State private var saveNotice: String?
+    @State private var needsTagAccess = false
     @State private var storageError = false
     @State private var restoring = false
     @State private var search = ""
@@ -158,11 +159,9 @@ struct ResourceWorkspace: View {
     private func submitTags(_ request: TagSaveRequest) async {
         guard let access else { return }
         defer { tagSave = nil }
-        if !access.canWriteTags {
-            await access.updateAccess(account: account, tagWrite: true)
-        }
         guard !Task.isCancelled else { return }
         guard access.canWriteTags, access.accounts.contains(where: { $0.id == account }) else {
+            needsTagAccess = !access.canWriteTags
             saveNotice = "Tag Write access is required. Your changes are still in preview."
             return
         }
@@ -404,7 +403,13 @@ struct ResourceWorkspace: View {
             if let tagSave { await submitTags(tagSave) }
         }
         .alert(demo == nil ? "Tag Changes" : "Demo Changes", isPresented: Binding(get: { saveNotice != nil }, set: { if !$0 { saveNotice = nil } })) {
-            Button("OK", role: .cancel) { saveNotice = nil }
+            if needsTagAccess, let access {
+                Button("Update Access") {
+                    needsTagAccess = false
+                    Task { await access.updateAccess(account: account, tagWrite: true) }
+                }
+            }
+            Button("OK", role: .cancel) { saveNotice = nil; needsTagAccess = false }
         } message: {
             Text(saveNotice ?? "")
         }

@@ -67,7 +67,6 @@ private struct TunnelResponse<T: Decodable>: Decodable {
         let page: Int?
         let per_page: Int?
         let total_pages: Int?
-        let total_count: Int?
     }
     let result: T
     let success: Bool
@@ -101,8 +100,7 @@ struct TunnelAPI {
         return response
     }
 
-    private func list<T: Decodable & Identifiable>(_ path: String, _ query: [String: String], as type: T.Type,
-                                                   totalIncludesUnmatched: Bool = false) async throws -> [T] {
+    private func list<T: Decodable & Identifiable>(_ path: String, _ query: [String: String], as type: T.Type) async throws -> [T] {
         var seen = Set<T.ID>()
         var rows = [T]()
         let pageSize = 50
@@ -115,30 +113,18 @@ struct TunnelAPI {
             guard info?.page == nil || info?.page == page,
                   response.result.allSatisfy({ seen.insert($0.id).inserted }) else { throw TunnelProblem.unconfirmed }
             rows += response.result
-            // Filtered tunnel, route, and virtual network listings can report account-wide totals.
-            if totalIncludesUnmatched {
-                if response.result.isEmpty { return rows }
-                if let pages = info?.total_pages {
-                    if page >= pages { return rows }
-                } else if response.result.count < (info?.per_page ?? pageSize) { return rows }
-                continue
-            }
-            if let total = info?.total_count, total == rows.count { return rows }
-            if let pages = info?.total_pages, pages <= page {
-                guard info?.total_count == nil || info?.total_count == rows.count else { throw TunnelProblem.unconfirmed }
-                return rows
-            }
-            if response.result.isEmpty {
-                guard info?.total_count == nil, info?.total_pages == nil else { throw TunnelProblem.unconfirmed }
-                return rows
-            }
+            // Every listing here is filtered, including zones and CNAMEs in the deletion preview.
+            // total_count can include rows outside the filter.
+            if response.result.isEmpty { return rows }
+            if let pages = info?.total_pages {
+                if page >= pages { return rows }
+            } else if response.result.count < (info?.per_page ?? pageSize) { return rows }
         }
         throw TunnelProblem.unconfirmed
     }
 
     func tunnels() async throws -> [NamedTunnel] {
-        let rows = try await list(root + "/cfd_tunnel", ["is_deleted": "false"], as: NamedTunnel.self,
-                                  totalIncludesUnmatched: true)
+        let rows = try await list(root + "/cfd_tunnel", ["is_deleted": "false"], as: NamedTunnel.self)
         guard rows.allSatisfy({ UUID(uuidString: $0.id) != nil && ($0.account_tag == nil || $0.account_tag == account) })
         else { throw TunnelProblem.unconfirmed }
         return rows.map { row in
@@ -203,8 +189,8 @@ struct TunnelAPI {
 
     func routes(_ id: String) async throws -> [PrivateRoute] {
         let q = ["tunnel_id": id, "is_deleted": "false"]
-        var rows = try await list(root + "/teamnet/routes", q, as: PrivateRoute.self, totalIncludesUnmatched: true)
-        rows += try await list(root + "/zerotrust/routes/hostname", q, as: PrivateRoute.self, totalIncludesUnmatched: true)
+        var rows = try await list(root + "/teamnet/routes", q, as: PrivateRoute.self)
+        rows += try await list(root + "/zerotrust/routes/hostname", q, as: PrivateRoute.self)
         guard rows.allSatisfy({ $0.tunnel_id == id && $0.id != nil }) else { throw TunnelProblem.unconfirmed }
         return rows
     }
@@ -215,7 +201,7 @@ struct TunnelAPI {
             let is_default_network: Bool
         }
         let networks = try await list(root + "/teamnet/virtual_networks", ["is_default_network": "true", "is_deleted": "false"],
-                                      as: Network.self, totalIncludesUnmatched: true)
+                                      as: Network.self)
         guard networks.count == 1, let network = networks.first, network.is_default_network else {
             throw TunnelProblem("Couldn’t identify the default virtual network.")
         }

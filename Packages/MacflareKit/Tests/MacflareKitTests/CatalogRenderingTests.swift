@@ -112,6 +112,14 @@ struct DiagnosticsCatalogReferences {
                 }
             }
             if full {
+                let configured = CloudflareAuthManager(keychain: nil, configuration: .init(clientID: "sample"))
+                configured.signInAccess = CloudflareWriteAccess(tunnels: true, dns: true)
+                try capture(WelcomeView().environment(configured), name: "welcome-access", width: 780, height: 520, scheme: scheme)
+                let account = try JSONDecoder().decode(CloudflareAccount.self, from: Data(#"{"id":"sample"}"#.utf8))
+                let form = TunnelSheetController(action: .delete(NamedTunnel(id: "sample", name: "Development", status: "inactive")), account: account, auth: configured)
+                form.preview = true
+                form.dns = false
+                try capture(TunnelSheet(form: form), name: "tunnel-delete-access", width: 580, height: 410, scheme: scheme)
                 try captureDiagram(ConnectionDiagram(map: ResourceMapExample.partial.map), name: "resource-map-partial",
                                    width: 780, height: 400, scheme: scheme)
                 try captureDiagram(ConnectionDiagram(map: ResourceMapExample.empty.map), name: "resource-map-empty",

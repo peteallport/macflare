@@ -5,13 +5,12 @@ import Observation
 
 @MainActor
 extension CloudflareAuthManager {
+    /// Operations may refresh a session, but only an explicit access action may open a browser.
     func tunnelAPI(_ account: String, requiring scopes: Set<String>) async throws -> TunnelAPI {
-        if !scopes.isSubset(of: grantedScopes ?? []) {
-            await updateAccess(account: account, tunnelScopes: scopes)
-        }
+        _ = try await validAccessToken()
         guard state.isSignedIn, accounts.contains(where: { $0.id == account }),
               scopes.isSubset(of: grantedScopes ?? []) else {
-            throw TunnelProblem("Access is required for this action. Your draft has been kept.")
+            throw TunnelProblem("Choose Update Access to grant the missing Cloudflare permissions.")
         }
         return TunnelAPI(client: makeAPIClient(), account: account)
     }
@@ -85,7 +84,7 @@ final class TunnelsController {
 
     func updateAccess() {
         guard let account, let auth else { return }
-        run { _ = try await auth.tunnelAPI(account.id, requiring: ["argotunnel.read"]) }
+        run { await auth.updateAccess(account: account.id, tunnelScopes: ["argotunnel.read"]) }
     }
 
     func start(_ row: TunnelRow, file: TunnelFile?) {
@@ -94,7 +93,7 @@ final class TunnelsController {
             let runner = ConnectorRunner.shared
             var token: String?
             if file == nil, try runner.token(row.id) == nil, let account, row.named?.remote == true {
-                let api = try await auth.tunnelAPI(account.id, requiring: ["argotunnel.read", "argotunnel.write"])
+                let api = try await auth.tunnelAPI(account.id, requiring: CloudflareWriteAccess(tunnels: true).scopes)
                 token = try await api.token(row.id)
             }
             try runner.start(id: row.id, name: row.title, file: file, credential: token)

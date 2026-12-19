@@ -20,14 +20,45 @@ private extension QuickAccess {
 struct TunnelSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var form: TunnelSheetController
+    @State private var authorization: Task<Void, Never>?
 
-    init(action: TunnelAction, account: CloudflareAccount?, auth: CloudflareAuthManager) {
-        _form = State(initialValue: TunnelSheetController(action: action, account: account, auth: auth))
+    init(form: TunnelSheetController) {
+        _form = State(initialValue: form)
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text(form.action.id).font(.title2.bold())
+            content.disabled(form.busy)
+            Spacer(minLength: 0)
+            if let message = form.message {
+                Text(message).foregroundStyle(.red).textSelection(.enabled)
+            }
+            if form.blockedByConnectors {
+                Text("Stop the active connectors, then preview deletion again.")
+            } else if !form.missingScopes.isEmpty {
+                Text("Requires \(permissionNames)").foregroundStyle(.secondary)
+            }
+            Divider()
+            HStack {
+                if form.busy { ProgressView().controlSize(.small) }
+                Spacer()
+                if let authorization {
+                    Button("Cancel") { authorization.cancel() }.keyboardShortcut(.cancelAction)
+                } else {
+                    actions.disabled(form.busy)
+                }
+            }
+        }
+        .interactiveDismissDisabled(form.busy)
+        .padding(20)
+        .frame(minWidth: 520, idealWidth: 640, minHeight: 370, idealHeight: 500)
+        .task { if !form.loaded && !form.preview { await form.load() } }
+        .onDisappear { authorization?.cancel() }
+    }
+
+    @ViewBuilder private var content: some View {
+        Group {
             if let instructions = form.instructions {
                 ScrollView { Text(instructions).font(.body.monospaced()).textSelection(.enabled) }
             } else if let latest = form.latest {
@@ -50,35 +81,46 @@ struct TunnelSheet: View {
                 summary
             } else if form.loaded {
                 editor
-            } else if !form.busy {
+            } else if !form.busy && form.missingScopes.isEmpty {
                 Button("Retry") { Task { await form.load() } }
             }
-            Spacer(minLength: 0)
-            if let message = form.message {
-                Text(message).foregroundStyle(.red).textSelection(.enabled)
-            }
-            Divider()
-            HStack {
-                if form.busy { ProgressView().controlSize(.small) }
-                Spacer()
-                Button(form.instructions == nil && !form.committed ? "Cancel" : "Close") { dismiss() }
-                    .keyboardShortcut(.cancelAction)
-                if form.latest == nil && form.instructions == nil && form.loaded {
-                    if form.preview && !form.committed { Button("Back") { form.preview = false } }
-                    Button(primary) {
-                        let saving = form.preview
-                        Task { if await form.advance(saving: saving) { dismiss() } }
+        }
+    }
+
+    @ViewBuilder private var actions: some View {
+        Button(form.instructions == nil && !form.committed ? "Cancel" : "Close") { dismiss() }
+            .keyboardShortcut(.cancelAction)
+        if form.latest == nil && form.instructions == nil {
+            if form.preview && !form.committed { Button("Back") { form.preview = false; form.confirmation = "" } }
+            if !form.missingScopes.isEmpty {
+                Button("Update Access") {
+                    authorization = Task {
+                        await form.updateAccess()
+                        authorization = nil
                     }
-                    .keyboardShortcut(.defaultAction)
-                    .disabled(form.preview && form.deleting != nil && form.confirmation != form.deleting?.name && !form.committed)
                 }
+            } else if form.loaded && !form.blockedByConnectors {
+                Button(primary) {
+                    let saving = form.preview
+                    Task { if await form.advance(saving: saving) { dismiss() } }
+                }
+                .keyboardShortcut(.defaultAction)
+                .disabled(form.preview && form.deleting != nil && form.confirmation != form.deleting?.name && !form.committed)
             }
         }
-        .disabled(form.busy)
-        .interactiveDismissDisabled(form.busy)
-        .padding(20)
-        .frame(minWidth: 520, idealWidth: 640, minHeight: 370, idealHeight: 500)
-        .task { await form.load() }
+    }
+
+    private var permissionNames: String {
+        form.missingScopes.sorted().map { scope in
+            switch scope {
+            case "argotunnel.read": String(localized: "Cloudflare Tunnel Read", bundle: .module)
+            case "argotunnel.write": String(localized: "Cloudflare Tunnel Write", bundle: .module)
+            case "dns.read": String(localized: "DNS Read", bundle: .module)
+            case "dns.write": String(localized: "DNS Write", bundle: .module)
+            case "zone.read": String(localized: "Zone Read", bundle: .module)
+            default: scope
+            }
+        }.formatted(.list(type: .and))
     }
 
     private var primary: String {
@@ -189,7 +231,7 @@ struct TunnelSheet: View {
                         ForEach(form.routes) { Text($0.target) }
                         if !row.remote { Text("Deletion leaves local configuration files on each Mac.") }
                         if !form.dns { Text("DNS records will remain unchanged.") }
-                        else { Text("DNS coverage is limited to zones available to this account.") }
+                        else if !form.blockedByConnectors { Text("DNS coverage is limited to zones available to this account.") }
                     case let .remove(row):
                         Text("Remove \(row.title) from this Mac only.")
                         ForEach(row.files) { Text($0.url.path) }
@@ -201,7 +243,7 @@ struct TunnelSheet: View {
                 }
             }.frame(maxWidth: .infinity, alignment: .leading).textSelection(.enabled)
         }
-        if let deleting = form.deleting, !form.committed {
+        if let deleting = form.deleting, !form.committed, !form.blockedByConnectors, form.missingScopes.isEmpty {
             TextField("Type \(deleting.name) to confirm", text: $form.confirmation)
                 .textFieldStyle(.roundedBorder)
         }
