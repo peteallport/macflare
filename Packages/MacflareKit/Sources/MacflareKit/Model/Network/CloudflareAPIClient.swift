@@ -209,7 +209,7 @@ struct CloudflareAPIClient {
                 }
             }
         }
-        if request.httpMethod == "DELETE", http.statusCode != 204, (200 ..< 300).contains(http.statusCode) {
+        if request.httpMethod == "DELETE", url.lastPathComponent == "tags", http.statusCode != 204, (200 ..< 300).contains(http.statusCode) {
             throw CloudflareAPIError.invalidResponse
         }
         switch http.statusCode {

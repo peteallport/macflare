@@ -32,6 +32,18 @@ Use [Cloudflare’s OAuth scope catalog](https://developers.cloudflare.com/funda
 
 Use the [offline fixture](../CONTRIBUTING.md) to inspect the workspace without an account. To check a live session, sign in, verify the expected accounts and authorized resources, then sign out. On a provisioned build, also quit and reopen the app before signing out to check restoration. An ad hoc build should reopen signed out. Keep account data and authorization details out of test reports.
 
+## Write Access
+
+Before signing in, open **Write Access** and select **Manage Tunnels**, **Manage DNS**, or **Manage Tags** as needed. Choose only permissions supported by your OAuth client. Macflare requests the selected permissions and their required reads together at sign-in. Leave the menu unchecked for read-only access.
+
+An existing session keeps the permissions Cloudflare granted. Macflare refreshes that session without opening the browser. If a permission is missing, choose **Update Access** from the affected action. Cancelling keeps the current session and draft. After authorization, review and submit the change separately. If Cloudflare rejects a scope, check the [registered permissions](https://developers.cloudflare.com/fundamentals/oauth/create-an-oauth-client/#select-scopes).
+
 ## Saving Tags
 
-Enable the optional **Tag Write** permission on the registered client. Keep `readScopes` read-only. When you save tags in Live mode, Macflare requests `tag.read` and `tag.write` alongside the configured reads if write access is missing. Cancelling leaves the existing session and preview intact. Subsequent access updates retain granted tag access. Cloudflare can still deny individual writes based on account or zone permissions.
+Enable `tag.read` and optional `tag.write` on the registered client. Keep `readScopes` read-only. Account or zone permissions can still limit which resources you can edit.
+
+## Tunnel Access
+
+Local actions work while signed out. Register `argotunnel.read` for account discovery. Enable `argotunnel.write` as an optional scope for named tunnel changes, private routes, and [retrieving a connector token](https://developers.cloudflare.com/api/tunnels/token/methods/get/). DNS previews use `zone.read` and `dns.read`. Saving changes to DNS records also requires `dns.write`. Deleting a tunnel with no matching records requires no DNS write permission. Clear **Include DNS Changes** to leave all records untouched and skip the DNS lookup.
+
+See [Tunnels](tunnels.md) for the distinction between account sessions and connector credentials.

@@ -1,6 +1,6 @@
 # Contributing to macflare
 
-Macflare is a native macOS prototype with PKCE sign-in, a resource workspace with tag writes and an isolated demo, session refresh, and sign-out.
+Macflare Community is a native macOS app with PKCE sign-in, a resource workspace with tag writes and connection maps, tunnel management, and an isolated offline demo.
 
 ## Toolchain and platforms
 
@@ -100,6 +100,19 @@ Save a view to reload it. To relaunch with a watcher already running, use `./scr
 
 The reloadable app uses sample data and a separate ad hoc identity. Swapify disables App Sandbox and hardened runtime only for its Debug process. Keep the private `.swapify/` directory local. Use the wrapper so Xcode receives the fixture settings and locked packages. Use `./script/build_and_run.sh --verify` for live sign-in, Keychain, iCloud, and Dock testing. Regular Debug and Release builds retain sandboxing and hardened runtime. Release also retains library validation and omits debugger access. The existing Inject integration remains Debug-only.
 
+## Packaging the tunnel connector
+
+The development launcher’s signed build modes run `script/Tunnels/prepare.sh` before Xcode. It downloads the Apache-2.0 license and the macOS arm64 and amd64 archives from the [cloudflared 2026.10.1 release](https://github.com/cloudflare/cloudflared/releases/tag/2026.10.1). It verifies each SHA-256 digest and uses lipo to combine the binaries. Unchanged inputs are cached under `build/connector`. The Xcode packaging phase embeds the license, signs the helper with the build identity and sandbox inheritance, and copies the login agent definition. No binary is tracked in Git.
+
+For a manual Xcode build or the test command above, run `bash script/Tunnels/prepare.sh` and supply both build settings:
+
+```sh
+MACFLARE_CONNECTOR_BINARY="$PWD/build/connector/cloudflared" \
+MACFLARE_CONNECTOR_LICENSE="$PWD/build/connector/LICENSE"
+```
+
+Use a fresh derived-data directory when switching to a build without a helper. Plain Xcode, CI without these settings, and Swapify omit the executable. The signed helper test runs only when the tool is included. It invokes help and offline ingress validation, without publishing a service. Keep connector packaging separate from any future notarization or App Store approval.
+
 ## Signing and capabilities
 
 The checked-in project has generic bundle identifiers and empty developer team/signing identity settings. Normal Xcode builds retain the original entitlements and require an appropriate Apple development identity, team, and provisioning configuration for cloud/push capabilities. The commands above and CI explicitly override the app-only `MACFLARE_CODE_SIGN_ENTITLEMENTS` setting with a generated ad-hoc copy; test targets keep their own signing settings. The generator never changes the checked-in entitlement files. This repository does not include a distribution or notarization workflow.
@@ -116,23 +129,32 @@ SwiftFormat checks whitespace without rewriting files; SwiftLint checks a focuse
 
 Table preferences use iCloud key-value storage when the signed app has the corresponding entitlement. Provision this capability for the development App ID and keep signing overrides outside the repository. Only the build-variable form of the store identifier belongs in source control. Ad hoc builds restore preferences locally. OAuth tokens remain in the non-synchronizing Keychain on provisioned builds.
 
-Both configurations retain the original App Sandbox, incoming/outgoing networking, user-selected read-only file access, CloudKit/iCloud, and development push notification entitlements. The iCloud container identifier list is empty, and SwiftData retains its default CloudKit selection. These declarations do not establish working sync, push registration, or file import/export features. Debug alone disables library validation for injected code; Release retains library validation. Preserve the existing capability settings unless the maintainer requests a change.
+Both configurations use App Sandbox, incoming/outgoing networking, and read/write access to user-selected files. App-scoped bookmarks let Macflare reopen selected tunnel folders. The bundled helper retains only the sandbox and inheritance entitlements. The existing CloudKit/iCloud and development push entitlements remain in place. The iCloud container identifier list is empty, and SwiftData retains its default CloudKit selection. These declarations do not establish working sync or push registration. Debug alone disables library validation for injected code. Release retains library validation. Preserve the existing capability settings unless the maintainer requests a change.
 
 ## Project structure and conventions
 
 Repository instructions for coding agents live in [AGENTS.md](AGENTS.md).
 
 ```text
-macflare/
-├── Model/             # SwiftData model
-├── View/              # SwiftUI views and AppKit bridge
-├── Assets.xcassets/   # App assets
-├── Default.icon/      # Approved native app icon and embedded SVGs
-└── macflareApp.swift  # App entry and persistence container
-macflareTests/         # Swift Testing unit tests
-macflareUITests/       # XCTest UI tests
-script/               # Build/run and hook checks
+macflare/                                # Community entry point, artwork, and entitlements
+Packages/MacflareKit/Sources/MacflareKit/
+├── Model/                               # Domain types, feature clients, and shared Network transport
+├── Controller/                          # Feature workflows and observable state
+├── View/                                # SwiftUI views and AppKit bridges
+├── Previews/                            # Synthetic examples and named previews
+├── Resources/                           # Shared string catalog
+└── Shared/                              # Host integration and Community scene
+Packages/MacflareKit/Tests/               # Package tests and offline render checks
+macflareTests/                            # App-hosted tests, including packaged helper checks
+macflareUITests/                          # XCTest UI tests
+script/                                   # Build, analysis, and validation tools
 ```
+
+Keep each feature's name consistent across Model, Controller, View, and Previews. After moving files, run `bin/macflare architecture` and review the [Architecture Atlas](Docs/Architecture/README.md). The generated tables stay local.
+
+In the Debug UI Catalog, compare **Resource Map**, **Tunnels**, and **Tunnel Map** in both appearances. **Replay Scenarios** includes **Inspect a Resource Map** and **Browse Tunnels**. Rewind to the unselected table, choose a different tunnel, and check the resulting branch. These examples use synthetic data and never start a connector.
+
+`bin/macflare test full` renders maps offscreen using the opaque fallback. The `-opaque` filenames distinguish these references from native Liquid Glass, which needs a window. Check the glass and its borders in the running fixture.
 
 - Use Swift Testing for new unit tests and XCTest for UI tests.
 - Keep UI state on `@MainActor`; use actors for shared mutable state and `Sendable` for values crossing isolation boundaries. Do not disable concurrency checking to silence diagnostics.

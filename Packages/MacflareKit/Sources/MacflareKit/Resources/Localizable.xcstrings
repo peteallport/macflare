@@ -1,6 +1,16 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "%@ CNAME · %@ → %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ CNAME · %@ → %@"
+          }
+        }
+      }
+    },
     "%@ · %@": {
       "localizations": {
         "en": {
@@ -17,6 +27,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "%@ · %lld"
+          }
+        }
+      }
+    },
+    "%@ → %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ → %@"
           }
         }
       }
@@ -101,6 +121,28 @@
         }
       }
     },
+    "%lld services unavailable": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld service unavailable"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld services unavailable"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "%lld skipped because the resource or its tag support could not be verified.": {
       "localizations": {
         "en": {
@@ -151,6 +193,16 @@
         }
       }
     },
+    "Access": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Access"
+          }
+        }
+      }
+    },
     "Account": {
       "localizations": {
         "en": {
@@ -191,12 +243,42 @@
         }
       }
     },
+    "Actual Size": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Actual Size"
+          }
+        }
+      }
+    },
     "Add Checkpoint": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Add Checkpoint"
+          }
+        }
+      }
+    },
+    "Add Public Hostname": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add Public Hostname"
+          }
+        }
+      }
+    },
+    "Add Route": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add Route"
           }
         }
       }
@@ -231,6 +313,16 @@
         }
       }
     },
+    "Advanced": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Advanced"
+          }
+        }
+      }
+    },
     "All": {
       "localizations": {
         "en": {
@@ -251,12 +343,32 @@
         }
       }
     },
+    "All Tunnels": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "All Tunnels"
+          }
+        }
+      }
+    },
     "Alternating Rows": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Alternating Rows"
+          }
+        }
+      }
+    },
+    "Anyone With the Link": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anyone With the Link"
           }
         }
       }
@@ -281,6 +393,16 @@
         }
       }
     },
+    "Back": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Back"
+          }
+        }
+      }
+    },
     "Branch %lld": {
       "localizations": {
         "en": {
@@ -297,6 +419,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Branch: %@"
+          }
+        }
+      }
+    },
+    "Browse Tunnels": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Browse Tunnels"
           }
         }
       }
@@ -341,12 +473,72 @@
         }
       }
     },
+    "Catch-All Service": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Catch-All Service"
+          }
+        }
+      }
+    },
     "Changes last only for this demo.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Changes last only for this demo."
+          }
+        }
+      }
+    },
+    "Changes overlap. Compare the latest version with your draft, then resolve the differences.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Changes overlap. Compare the latest version with your draft, then resolve the differences."
+          }
+        }
+      }
+    },
+    "Check %@ Syntax": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Check %@ Syntax"
+          }
+        }
+      }
+    },
+    "Check Local Metrics Port": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Check Local Metrics Port"
+          }
+        }
+      }
+    },
+    "Check Port": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Check Port"
+          }
+        }
+      }
+    },
+    "Check a custom cloudflared metrics port on this Mac while this view is open.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Check a custom cloudflared metrics port on this Mac while this view is open."
           }
         }
       }
@@ -401,22 +593,32 @@
         }
       }
     },
+    "Choose Access": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose Access"
+          }
+        }
+      }
+    },
+    "Choose Configuration Folder": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose Configuration Folder"
+          }
+        }
+      }
+    },
     "Choose a key to preview changes.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Choose a key to preview changes."
-          }
-        }
-      }
-    },
-    "Choose another data source in Settings.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Choose another data source in Settings."
           }
         }
       }
@@ -451,12 +653,63 @@
         }
       }
     },
+    "Clear Selection": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clear Selection"
+          }
+        }
+      }
+    },
     "Close": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Close"
+          }
+        }
+      }
+    },
+    "Cloudflare": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cloudflare"
+          }
+        }
+      },
+      "shouldTranslate": false
+    },
+    "Cloudflare Configuration": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cloudflare Configuration"
+          }
+        }
+      }
+    },
+    "Cloudflare Tunnel Read": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cloudflare Tunnel Read"
+          }
+        }
+      }
+    },
+    "Cloudflare Tunnel Write": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cloudflare Tunnel Write"
           }
         }
       }
@@ -511,6 +764,16 @@
         }
       }
     },
+    "Comment": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Comment"
+          }
+        }
+      }
+    },
     "Commit: %@": {
       "localizations": {
         "en": {
@@ -561,6 +824,16 @@
         }
       }
     },
+    "Configuration": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Configuration"
+          }
+        }
+      }
+    },
     "Configure the Cloudflare OAuth client and reopen Macflare to sign in.": {
       "localizations": {
         "en": {
@@ -587,6 +860,76 @@
           "stringUnit": {
             "state": "translated",
             "value": "Confirmation"
+          }
+        }
+      }
+    },
+    "Connect Timeout": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connect Timeout"
+          }
+        }
+      }
+    },
+    "Connect With Token": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connect With Token"
+          }
+        }
+      }
+    },
+    "Connected": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connected"
+          }
+        }
+      }
+    },
+    "Connection Details Unavailable": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connection Details Unavailable"
+          }
+        }
+      }
+    },
+    "Connection Map": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connection Map"
+          }
+        }
+      }
+    },
+    "Connections": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connections"
+          }
+        }
+      }
+    },
+    "Connectors": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connectors"
           }
         }
       }
@@ -681,6 +1024,16 @@
         }
       }
     },
+    "Copy URL": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy URL"
+          }
+        }
+      }
+    },
     "Copy Value": {
       "localizations": {
         "en": {
@@ -731,6 +1084,66 @@
         }
       }
     },
+    "Create %@ · %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Create %@ · %@"
+          }
+        }
+      }
+    },
+    "Current": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Current"
+          }
+        }
+      }
+    },
+    "DNS Read": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "DNS Read"
+          }
+        }
+      }
+    },
+    "DNS Write": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "DNS Write"
+          }
+        }
+      }
+    },
+    "DNS coverage is limited to zones available to this account.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "DNS coverage is limited to zones available to this account."
+          }
+        }
+      }
+    },
+    "DNS records will remain unchanged.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "DNS records will remain unchanged."
+          }
+        }
+      }
+    },
     "Dark": {
       "localizations": {
         "en": {
@@ -761,6 +1174,16 @@
         }
       }
     },
+    "Default": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Default"
+          }
+        }
+      }
+    },
     "Delay": {
       "localizations": {
         "en": {
@@ -781,12 +1204,42 @@
         }
       }
     },
+    "Delete From Cloudflare": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete From Cloudflare"
+          }
+        }
+      }
+    },
     "Delete Records": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Delete Records"
+          }
+        }
+      }
+    },
+    "Deleting this tunnel affects every connected machine. Stop its connectors first.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deleting this tunnel affects every connected machine. Stop its connectors first."
+          }
+        }
+      }
+    },
+    "Deletion leaves local configuration files on each Mac.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deletion leaves local configuration files on each Mac."
           }
         }
       }
@@ -861,6 +1314,16 @@
         }
       }
     },
+    "Dismiss": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dismiss"
+          }
+        }
+      }
+    },
     "Domain": {
       "localizations": {
         "en": {
@@ -901,6 +1364,16 @@
         }
       }
     },
+    "Edit Configuration": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Edit Configuration"
+          }
+        }
+      }
+    },
     "Edit Names": {
       "localizations": {
         "en": {
@@ -927,6 +1400,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Edition"
+          }
+        }
+      }
+    },
+    "Editor": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Editor"
+          }
+        }
+      }
+    },
+    "Email Addresses": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Email Addresses"
           }
         }
       }
@@ -981,12 +1474,52 @@
         }
       }
     },
-    "Filter by Tag Status, Resource Type, or Tag Key": {
+    "Export Service": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Filter by Tag Status, Resource Type, or Tag Key"
+            "value": "Export Service"
+          }
+        }
+      }
+    },
+    "Export a launch daemon for %@. An administrator must install it with a standalone copy of cloudflared. The configuration and credentials must be readable before login.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Export a launch daemon for %@. An administrator must install it with a standalone copy of cloudflared. The configuration and credentials must be readable before login."
+          }
+        }
+      }
+    },
+    "Export a startup service for %@.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Export a startup service for %@."
+          }
+        }
+      }
+    },
+    "Filter Resources and Find Connections": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Filter Resources and Find Connections"
+          }
+        }
+      }
+    },
+    "Filter Tunnels": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Filter Tunnels"
           }
         }
       }
@@ -1001,6 +1534,16 @@
         }
       }
     },
+    "Find Connections": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Find Connections"
+          }
+        }
+      }
+    },
     "Find Resource": {
       "localizations": {
         "en": {
@@ -1011,12 +1554,52 @@
         }
       }
     },
+    "Find Tunnels": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Find Tunnels"
+          }
+        }
+      }
+    },
     "Find a Resource Type": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Find a Resource Type"
+          }
+        }
+      }
+    },
+    "Fit to View": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fit to View"
+          }
+        }
+      }
+    },
+    "Focus": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Focus"
+          }
+        }
+      }
+    },
+    "Grant Access": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Grant Access"
           }
         }
       }
@@ -1061,6 +1644,96 @@
         }
       }
     },
+    "HTTP Host Header": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "HTTP Host Header"
+          }
+        }
+      }
+    },
+    "HTTP/2 to Origin": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "HTTP/2 to Origin"
+          }
+        }
+      }
+    },
+    "Hide Resource Map": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hide Resource Map"
+          }
+        }
+      }
+    },
+    "Hide Tunnel Map": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hide Tunnel Map"
+          }
+        }
+      }
+    },
+    "Hostname": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hostname"
+          }
+        }
+      }
+    },
+    "IP Range (CIDR)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "IP Range (CIDR)"
+          }
+        }
+      }
+    },
+    "Include DNS Changes": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Include DNS Changes"
+          }
+        }
+      }
+    },
+    "Inspect a Resource Map": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inspect a Resource Map"
+          }
+        }
+      }
+    },
+    "Inspect a Worker": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inspect a Worker"
+          }
+        }
+      }
+    },
     "Inspector": {
       "localizations": {
         "en": {
@@ -1091,6 +1764,27 @@
         }
       }
     },
+    "JSON": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "JSON"
+          }
+        }
+      },
+      "shouldTranslate": false
+    },
+    "Keep-Alive Timeout": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keep-Alive Timeout"
+          }
+        }
+      }
+    },
     "Last Access Failed": {
       "localizations": {
         "en": {
@@ -1107,6 +1801,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Last Access Succeeded"
+          }
+        }
+      }
+    },
+    "Latest": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Latest"
           }
         }
       }
@@ -1161,6 +1865,26 @@
         }
       }
     },
+    "Local Configuration": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Local Configuration"
+          }
+        }
+      }
+    },
+    "Local Metrics Port": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Local Metrics Port"
+          }
+        }
+      }
+    },
     "Local Only": {
       "localizations": {
         "en": {
@@ -1181,6 +1905,36 @@
         }
       }
     },
+    "Local Service": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Local Service"
+          }
+        }
+      }
+    },
+    "Local settings only. Sign in to the matching account to manage DNS.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Local settings only. Sign in to the matching account to manage DNS."
+          }
+        }
+      }
+    },
+    "Long Name": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Long Name"
+          }
+        }
+      }
+    },
     "Macflare": {
       "localizations": {
         "en": {
@@ -1192,6 +1946,26 @@
       },
       "shouldTranslate": false
     },
+    "Macflare saves the token in this Mac’s Keychain when you start the connector.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Macflare saves the token in this Mac’s Keychain when you start the connector."
+          }
+        }
+      }
+    },
+    "Manage DNS": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Manage DNS"
+          }
+        }
+      }
+    },
     "Manage Tags": {
       "localizations": {
         "en": {
@@ -1202,12 +1976,62 @@
         }
       }
     },
+    "Manage Tunnels": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Manage Tunnels"
+          }
+        }
+      }
+    },
+    "Manual": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Manual"
+          }
+        }
+      }
+    },
     "Memory Only": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Memory Only"
+          }
+        }
+      }
+    },
+    "Metrics Port": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Metrics Port"
+          }
+        }
+      }
+    },
+    "Move Down": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Move Down"
+          }
+        }
+      }
+    },
+    "Move Up": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Move Up"
           }
         }
       }
@@ -1228,6 +2052,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "Name for %@"
+          }
+        }
+      }
+    },
+    "Named Tunnel": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Named Tunnel"
+          }
+        }
+      }
+    },
+    "New Named Tunnel": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "New Named Tunnel"
+          }
+        }
+      }
+    },
+    "New Quick Tunnel": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "New Quick Tunnel"
+          }
+        }
+      }
+    },
+    "New Tunnel": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "New Tunnel"
           }
         }
       }
@@ -1282,12 +2146,32 @@
         }
       }
     },
+    "No Connections": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No Connections"
+          }
+        }
+      }
+    },
     "No Grouping": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "No Grouping"
+          }
+        }
+      }
+    },
+    "No Known Connections": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No Known Connections"
           }
         }
       }
@@ -1342,6 +2226,16 @@
         }
       }
     },
+    "No Tunnels": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No Tunnels"
+          }
+        }
+      }
+    },
     "No changes": {
       "localizations": {
         "en": {
@@ -1392,12 +2286,92 @@
         }
       }
     },
+    "Only use a token you trust. The tunnel owner controls which services on this Mac become reachable.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Only use a token you trust. The tunnel owner controls which services on this Mac become reachable."
+          }
+        }
+      }
+    },
+    "Open": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open"
+          }
+        }
+      }
+    },
+    "Open Resources": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open Resources"
+          }
+        }
+      }
+    },
+    "Open Tunnels": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open Tunnels"
+          }
+        }
+      }
+    },
+    "Origin Server Name": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Origin Server Name"
+          }
+        }
+      }
+    },
     "Partial Coverage": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Partial Coverage"
+          }
+        }
+      }
+    },
+    "Partial Coverage · Grant Access": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Partial Coverage · Grant Access"
+          }
+        }
+      }
+    },
+    "Path": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Path"
+          }
+        }
+      }
+    },
+    "Port": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Port"
           }
         }
       }
@@ -1472,6 +2446,86 @@
         }
       }
     },
+    "Private Hostname": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Private Hostname"
+          }
+        }
+      }
+    },
+    "Private IP Range": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Private IP Range"
+          }
+        }
+      }
+    },
+    "Private Routes": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Private Routes"
+          }
+        }
+      }
+    },
+    "Proposed": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Proposed"
+          }
+        }
+      }
+    },
+    "Proxy Type": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Proxy Type"
+          }
+        }
+      }
+    },
+    "Public Hostnames": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Public Hostnames"
+          }
+        }
+      }
+    },
+    "Quick Tunnel": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quick Tunnel"
+          }
+        }
+      }
+    },
+    "Rate Limit Reached": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rate Limit Reached"
+          }
+        }
+      }
+    },
     "Recent API Requests": {
       "localizations": {
         "en": {
@@ -1488,6 +2542,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Recent Activity"
+          }
+        }
+      }
+    },
+    "Recover From Rate Limiting": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recover From Rate Limiting"
           }
         }
       }
@@ -1532,6 +2596,16 @@
         }
       }
     },
+    "Refresh Tunnels": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Refresh Tunnels"
+          }
+        }
+      }
+    },
     "Registered Reads": {
       "localizations": {
         "en": {
@@ -1552,12 +2626,62 @@
         }
       }
     },
+    "Remove %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove %@"
+          }
+        }
+      }
+    },
+    "Remove %@ from this Mac only.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove %@ from this Mac only."
+          }
+        }
+      }
+    },
+    "Remove %@’s local configuration, saved connector access, and login registration. Cloudflare and other Macs are unaffected.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove %@’s local configuration, saved connector access, and login registration. Cloudflare and other Macs are unaffected."
+          }
+        }
+      }
+    },
+    "Remove From This Mac": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove From This Mac"
+          }
+        }
+      }
+    },
     "Remove Local Changes": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Remove Local Changes"
+          }
+        }
+      }
+    },
+    "Remove Route": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove Route"
           }
         }
       }
@@ -1578,6 +2702,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Remove saved changes for this account from this Mac?"
+          }
+        }
+      }
+    },
+    "Rename": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rename"
+          }
+        }
+      }
+    },
+    "Rename Tunnel": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rename Tunnel"
           }
         }
       }
@@ -1612,6 +2756,16 @@
         }
       }
     },
+    "Requires %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Requires %@"
+          }
+        }
+      }
+    },
     "Reset": {
       "localizations": {
         "en": {
@@ -1628,6 +2782,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Reset Demo"
+          }
+        }
+      }
+    },
+    "Reset Layout": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reset Layout"
           }
         }
       }
@@ -1668,6 +2832,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Resource ID"
+          }
+        }
+      }
+    },
+    "Resource Map": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Resource Map"
           }
         }
       }
@@ -1732,6 +2906,26 @@
         }
       }
     },
+    "Retry": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Retry"
+          }
+        }
+      }
+    },
+    "Retry DNS": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Retry DNS"
+          }
+        }
+      }
+    },
     "Retry Session": {
       "localizations": {
         "en": {
@@ -1752,12 +2946,42 @@
         }
       }
     },
+    "Retry a Read-Only Save": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Retry a Read-Only Save"
+          }
+        }
+      }
+    },
+    "Review a Tag Change": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Review a Tag Change"
+          }
+        }
+      }
+    },
     "Rewind": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Rewind"
+          }
+        }
+      }
+    },
+    "Route": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Route"
           }
         }
       }
@@ -1778,6 +3002,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Save"
+          }
+        }
+      }
+    },
+    "Save Configuration and DNS": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Save Configuration and DNS"
           }
         }
       }
@@ -1832,16 +3066,6 @@
         }
       }
     },
-    "Save updates tags in Cloudflare. You may be asked to allow Tag Write.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Save updates tags in Cloudflare. You may be asked to allow Tag Write."
-          }
-        }
-      }
-    },
     "Saved Domain": {
       "localizations": {
         "en": {
@@ -1868,6 +3092,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Saving Tags to Cloudflare"
+          }
+        }
+      }
+    },
+    "Saving tags requires Tag Write access.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saving tags requires Tag Write access."
           }
         }
       }
@@ -1952,6 +3186,26 @@
         }
       }
     },
+    "Select a Tunnel": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Select a Tunnel"
+          }
+        }
+      }
+    },
+    "Selected Account": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Selected Account"
+          }
+        }
+      }
+    },
     "Selection": {
       "localizations": {
         "en": {
@@ -1962,12 +3216,52 @@
         }
       }
     },
+    "Service": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Service"
+          }
+        }
+      }
+    },
     "Session Keychain": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Session Keychain"
+          }
+        }
+      }
+    },
+    "Settings": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Settings"
+          }
+        }
+      }
+    },
+    "Sharing continues after you quit Macflare. Stop the tunnel to expire its link.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sharing continues after you quit Macflare. Stop the tunnel to expire its link."
+          }
+        }
+      }
+    },
+    "Show": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show"
           }
         }
       }
@@ -1992,12 +3286,42 @@
         }
       }
     },
+    "Show Resource Map": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show Resource Map"
+          }
+        }
+      }
+    },
+    "Show Tunnel Map": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show Tunnel Map"
+          }
+        }
+      }
+    },
     "Show in Inspector": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Show in Inspector"
+          }
+        }
+      }
+    },
+    "Show or Hide Connection Map": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show or Hide Connection Map"
           }
         }
       }
@@ -2042,12 +3366,32 @@
         }
       }
     },
+    "Sign In": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sign In"
+          }
+        }
+      }
+    },
     "Sign Out": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Sign Out"
+          }
+        }
+      }
+    },
+    "Sign in to browse account tunnels.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sign in to browse account tunnels."
           }
         }
       }
@@ -2068,6 +3412,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Simulate Stale Selection"
+          }
+        }
+      }
+    },
+    "Skip TLS Verification": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Skip TLS Verification"
           }
         }
       }
@@ -2102,12 +3456,152 @@
         }
       }
     },
+    "Specific Email Addresses": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Specific Email Addresses"
+          }
+        }
+      }
+    },
+    "Specific Email Domains": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Specific Email Domains"
+          }
+        }
+      }
+    },
     "Stale · %@": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Stale · %@"
+          }
+        }
+      }
+    },
+    "Start %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Start %@"
+          }
+        }
+      }
+    },
+    "Start Tunnel": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Start Tunnel"
+          }
+        }
+      }
+    },
+    "Start at Boot": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Start at Boot"
+          }
+        }
+      }
+    },
+    "Start at Login": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Start at Login"
+          }
+        }
+      }
+    },
+    "Start on This Mac": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Start on This Mac"
+          }
+        }
+      }
+    },
+    "Startup": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Startup"
+          }
+        }
+      }
+    },
+    "Status": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Status"
+          }
+        }
+      }
+    },
+    "Stop": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stop"
+          }
+        }
+      }
+    },
+    "Stop Finding Connections": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stop Finding Connections"
+          }
+        }
+      }
+    },
+    "Stop on This Mac": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stop on This Mac"
+          }
+        }
+      }
+    },
+    "Stop the active connectors, then preview deletion again.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stop the active connectors, then preview deletion again."
+          }
+        }
+      }
+    },
+    "Stop this connector in the app that started it.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stop this connector in the app that started it."
           }
         }
       }
@@ -2262,6 +3756,46 @@
         }
       }
     },
+    "This Mac": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This Mac"
+          }
+        }
+      }
+    },
+    "This build keeps the token in memory until you quit.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This build keeps the token in memory until you quit."
+          }
+        }
+      }
+    },
+    "This build omits cloudflared. Use the packaged build to run connectors.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This build omits cloudflared. Use the packaged build to run connectors."
+          }
+        }
+      }
+    },
+    "This connector will keep running after you quit Macflare.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This connector will keep running after you quit Macflare."
+          }
+        }
+      }
+    },
     "Timed Out": {
       "localizations": {
         "en": {
@@ -2282,12 +3816,92 @@
         }
       }
     },
+    "Tunnel": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tunnel"
+          }
+        }
+      }
+    },
+    "Tunnel ID": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tunnel ID"
+          }
+        }
+      }
+    },
+    "Tunnel Map": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tunnel Map"
+          }
+        }
+      }
+    },
+    "Tunnel Name": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tunnel Name"
+          }
+        }
+      }
+    },
+    "Tunnel Token": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tunnel Token"
+          }
+        }
+      }
+    },
+    "Tunnel change saved. Remaining DNS changes": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tunnel change saved. Remaining DNS changes"
+          }
+        }
+      }
+    },
+    "Tunnels": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tunnels"
+          }
+        }
+      }
+    },
     "Type": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Type"
+          }
+        }
+      }
+    },
+    "Type %@ to confirm": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Type %@ to confirm"
           }
         }
       }
@@ -2352,6 +3966,16 @@
         }
       }
     },
+    "Update Cloudflare Access": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Update Cloudflare Access"
+          }
+        }
+      }
+    },
     "Update access to request missing read permissions.": {
       "localizations": {
         "en": {
@@ -2378,6 +4002,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Use Copy Report to save the text manually."
+          }
+        }
+      }
+    },
+    "Use Edited Draft": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use Edited Draft"
+          }
+        }
+      }
+    },
+    "Use Latest": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use Latest"
           }
         }
       }
@@ -2412,6 +4056,16 @@
         }
       }
     },
+    "Virtual Network ID": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Virtual Network ID"
+          }
+        }
+      }
+    },
     "Worktree: %@": {
       "localizations": {
         "en": {
@@ -2422,6 +4076,78 @@
         }
       }
     },
+    "Write Access": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Write Access"
+          }
+        }
+      }
+    },
+    "YAML": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "YAML"
+          }
+        }
+      },
+      "shouldTranslate": false
+    },
+    "Your Draft": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your Draft"
+          }
+        }
+      }
+    },
+    "Zone Read": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zone Read"
+          }
+        }
+      }
+    },
+    "Zoom In": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zoom In"
+          }
+        }
+      }
+    },
+    "Zoom Out": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zoom Out"
+          }
+        }
+      }
+    },
+    "example.com": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "example.com"
+          }
+        }
+      },
+      "shouldTranslate": false
+    },
     "iCloud Configured": {
       "localizations": {
         "en": {
@@ -2431,6 +4157,17 @@
           }
         }
       }
+    },
+    "name@example.com": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "name@example.com"
+          }
+        }
+      },
+      "shouldTranslate": false
     },
     "· %lld Selected": {
       "localizations": {

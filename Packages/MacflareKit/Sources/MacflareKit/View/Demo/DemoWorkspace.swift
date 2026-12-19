@@ -9,18 +9,20 @@ import SwiftUI
 
 /// Each reset replaces both the simulated account and all presentation state.
 struct DemoWorkspace: View {
+    @Binding var section: Workspace
     @State private var demo: DemoEnvironment
     @State private var profile: DemoProfile
     let exit: () -> Void
 
-    init(profile: DemoProfile = .personal, exit: @escaping () -> Void) {
+    init(section: Binding<Workspace>, profile: DemoProfile = .personal, exit: @escaping () -> Void) {
+        _section = section
         _profile = State(initialValue: profile)
         _demo = State(initialValue: DemoEnvironment(profile: profile))
         self.exit = exit
     }
 
     var body: some View {
-        DemoSession(demo: demo)
+        DemoSession(demo: demo, section: $section)
             .id(ObjectIdentifier(demo))
             .safeAreaInset(edge: .top, spacing: 0) {
                 HStack {
@@ -47,14 +49,18 @@ struct DemoWorkspace: View {
             .onChange(of: profile) { reset() }
     }
 
-    private func reset() { demo = DemoEnvironment(profile: profile) }
+    private func reset() {
+        section = .resources
+        demo = DemoEnvironment(profile: profile)
+    }
 }
 
 private struct DemoSession: View {
     let demo: DemoEnvironment
+    @Binding var section: Workspace
     @State private var store = ResourceStore()
 
     var body: some View {
-        ResourceWorkspace(account: "demo", store: store, demo: demo) { try await demo.load($0) }
+        ResourceWorkspace(account: "demo", store: store, section: $section, demo: demo) { try await demo.load($0) }
     }
 }

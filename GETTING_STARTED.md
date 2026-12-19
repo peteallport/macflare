@@ -7,7 +7,8 @@ Use macOS with Xcode 27 and a Mac destination. The app supports macOS 14 and lat
 1. Clone the public repository and open its folder in Terminal.
 2. Run `bin/macflare build`. A fresh machine uses ad hoc signing. If you already configured development signing, the launcher honors it.
 3. Open `build/LocalSigned/Build/Products/Debug/macflare.app` and choose **Explore Demo**.
-4. Select resources and edit sample tags. **Exit Demo** discards the temporary session.
+4. Select a resource to explore its connections, or edit sample tags. Choose **Tunnels** in the sidebar to inspect sample connectors and their routes. Demo mode uses synthetic data and leaves this Mac’s running connectors alone.
+5. **Reset Demo** starts over with the selected sample account. **Exit Demo** discards the session.
 
 For Xcode development, open `macflare.xcodeproj`, select **Macflare Community**, and choose **My Mac**. Keep your own signing and OAuth details outside the checkout. For a build without provisioned Apple services, use the launcher above or the explicit ad hoc settings in [Contributing](CONTRIBUTING.md).
 

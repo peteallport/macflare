@@ -8,7 +8,9 @@
 import SwiftUI
 
 struct ResourceHeader: ViewModifier {
+    let section: Workspace
+
     func body(content: Content) -> some View {
-        content.navigationTitle("Resources")
+        content.navigationTitle(section == .resources ? Text("Resources", bundle: .module) : Text("Tunnels", bundle: .module))
     }
 }

@@ -24,6 +24,22 @@ struct VisualEffectView: NSViewRepresentable {
     }
 }
 
+struct SignInPermissions: View {
+    @Bindable var auth: CloudflareAuthManager
+
+    var body: some View {
+        Menu {
+            Toggle("Manage Tunnels", isOn: $auth.signInAccess.tunnels)
+            Toggle("Manage DNS", isOn: $auth.signInAccess.dns)
+            Toggle("Manage Tags", isOn: $auth.signInAccess.tags)
+        } label: {
+            Label("Write Access", systemImage: auth.signInAccess.scopes.isEmpty ? "key" : "key.fill")
+        }
+        .fixedSize()
+        .disabled(!auth.hasRegistration || auth.state.isAuthenticating)
+    }
+}
+
 @MainActor
 struct WelcomeView: View {
     var exploreDemo: () -> Void = {}
@@ -76,6 +92,11 @@ struct WelcomeView: View {
                 .keyboardShortcut(.defaultAction)
                 .disabled(!authManager.hasRegistration || authManager.state.isAuthenticating)
                 .accessibilityIdentifier("cloudflareSignInButton")
+
+                if authManager.hasRegistration {
+                    SignInPermissions(auth: authManager)
+                        .menuStyle(.borderlessButton)
+                }
 
                 Button("Explore Demo", systemImage: "play.circle", action: exploreDemo)
                     .controlSize(.large)

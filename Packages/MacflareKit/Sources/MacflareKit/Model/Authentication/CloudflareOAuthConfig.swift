@@ -9,6 +9,21 @@
 
 import Foundation
 
+/// Select writes explicitly. A read-only registration must still be able to sign in.
+struct CloudflareWriteAccess: Equatable {
+    var tunnels = false
+    var dns = false
+    var tags = false
+
+    var scopes: Set<String> {
+        var result = Set<String>()
+        if tunnels { result.formUnion(["argotunnel.read", "argotunnel.write"]) }
+        if dns { result.formUnion(["zone.read", "dns.read", "dns.write"]) }
+        if tags { result.formUnion(["tag.read", "tag.write"]) }
+        return result
+    }
+}
+
 /// Runtime configuration for the Cloudflare PKCE flow.
 struct CloudflareOAuthConfig: Sendable {
     let clientID: String

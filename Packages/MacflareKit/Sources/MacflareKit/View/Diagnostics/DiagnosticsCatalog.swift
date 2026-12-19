@@ -17,6 +17,9 @@ struct DiagnosticsCatalog: View {
         case delete = "Delete Records"
         case welcome = "Welcome"
         case workspace = "Resource Workspace"
+        case resourceMap = "Resource Map"
+        case tunnels = "Tunnels"
+        case tunnelMap = "Tunnel Map"
         case replay = "Replay Scenarios"
 
         var id: Self { self }
@@ -47,6 +50,9 @@ struct DiagnosticsCatalog: View {
                     Section("Screens") {
                         Text(Entry.welcome.rawValue).tag(Entry.welcome)
                         Text(Entry.workspace.rawValue).tag(Entry.workspace)
+                        Text("Resource Map", bundle: .module).tag(Entry.resourceMap)
+                        Text("Tunnels", bundle: .module).tag(Entry.tunnels)
+                        Text("Tunnel Map", bundle: .module).tag(Entry.tunnelMap)
                     }
                     Section("Scenarios") {
                         Text(Entry.replay.rawValue).tag(Entry.replay)
@@ -88,9 +94,61 @@ struct DiagnosticsCatalog: View {
         case .welcome:
             WelcomeScenario()
         case .workspace:
-            DemoWorkspace { entry = .welcome }
+            WorkspaceScenario { entry = .welcome }
+        case .resourceMap:
+            ResourceMapScenario()
+        case .tunnels, .tunnelMap:
+            TunnelDemoView(showingMap: entry == .tunnelMap).id(entry)
         case .replay:
             ReplayWorkspace(start: .inspect)
+        }
+    }
+}
+
+private struct WorkspaceScenario: View {
+    @State private var section = Workspace.resources
+    let exit: () -> Void
+
+    var body: some View {
+        DemoWorkspace(section: $section, exit: exit)
+            .modifier(ResourceHeader(section: section))
+    }
+}
+
+enum ResourceMapExample {
+    case connected, long, partial, empty
+
+    @MainActor var map: ResourceMap {
+        var map = ResourceMap.sample
+        switch self {
+        case .connected: break
+        case .long:
+            map.inputs = [MapEndpoint(String(repeating: "long-domain-", count: 5) + "example.test", "Worker Domain", "globe")]
+        case .partial:
+            map.outputs.removeAll()
+            map.unavailable = ["Worker Bindings"]
+        case .empty:
+            map.inputs.removeAll()
+            map.outputs.removeAll()
+        }
+        return map
+    }
+}
+
+private struct ResourceMapScenario: View {
+    @State private var example = ResourceMapExample.connected
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Picker("Connections", selection: $example) {
+                Text("Connected", bundle: .module).tag(ResourceMapExample.connected)
+                Text("Long Name", bundle: .module).tag(ResourceMapExample.long)
+                Text("Partial Coverage", bundle: .module).tag(ResourceMapExample.partial)
+                Text("No Connections", bundle: .module).tag(ResourceMapExample.empty)
+            }
+            .fixedSize()
+            .padding(8)
+            ConnectionDiagram(map: example.map).id(example)
         }
     }
 }
@@ -128,7 +186,7 @@ private struct WelcomeScenario: View {
 
     var body: some View {
         if browsing {
-            DemoWorkspace { browsing = false }
+            WorkspaceScenario { browsing = false }
         } else {
             WelcomeView(exploreDemo: { browsing = true })
                 .environment(auth)

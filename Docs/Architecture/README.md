@@ -48,6 +48,7 @@ flowchart LR
 
 ## Demo
 
+- [DemoConnections](../../Packages/MacflareKit/Sources/MacflareKit/Model/Demo/DemoConnections.swift)
 - [DemoEnvironment](../../Packages/MacflareKit/Sources/MacflareKit/Model/Demo/DemoEnvironment.swift)
 - [DemoInspectorSelection](../../Packages/MacflareKit/Sources/MacflareKit/View/Demo/DemoInspectorSelection.swift)
 - [DemoWorkspace](../../Packages/MacflareKit/Sources/MacflareKit/View/Demo/DemoWorkspace.swift)
@@ -67,6 +68,17 @@ flowchart LR
 
 - [CloudflareAPIClient](../../Packages/MacflareKit/Sources/MacflareKit/Model/Network/CloudflareAPIClient.swift)
 - [RequestHistory](../../Packages/MacflareKit/Sources/MacflareKit/Model/Network/RequestHistory.swift)
+
+## ResourceMap
+
+- [ResourceMapController](../../Packages/MacflareKit/Sources/MacflareKit/Controller/ResourceMap/ResourceMapController.swift)
+- [MapBindings](../../Packages/MacflareKit/Sources/MacflareKit/Model/ResourceMap/Network/MapBindings.swift)
+- [ResourceMap](../../Packages/MacflareKit/Sources/MacflareKit/Model/ResourceMap/ResourceMap.swift)
+- [ResourceMapPreview](../../Packages/MacflareKit/Sources/MacflareKit/Previews/ResourceMap/ResourceMapPreview.swift)
+- [ConnectionDiagram](../../Packages/MacflareKit/Sources/MacflareKit/View/ResourceMap/ConnectionDiagram.swift)
+- [DiagramLayout](../../Packages/MacflareKit/Sources/MacflareKit/View/ResourceMap/DiagramLayout.swift)
+- [DiagramWires](../../Packages/MacflareKit/Sources/MacflareKit/View/ResourceMap/DiagramWires.swift)
+- [ResourceMapView](../../Packages/MacflareKit/Sources/MacflareKit/View/ResourceMap/ResourceMapView.swift)
 
 ## Resources
 
@@ -96,3 +108,24 @@ flowchart LR
 ## Support
 
 - [DebugSettings](../../Packages/MacflareKit/Sources/MacflareKit/Previews/Support/DebugSettings.swift)
+
+## TunnelLogin.swift
+
+- [TunnelLogin](../../Packages/MacflareKit/Sources/MacflareKit/Shared/TunnelLogin.swift)
+
+## Tunnels
+
+- [TunnelSheetController](../../Packages/MacflareKit/Sources/MacflareKit/Controller/Tunnels/TunnelSheetController.swift)
+- [TunnelsController](../../Packages/MacflareKit/Sources/MacflareKit/Controller/Tunnels/TunnelsController.swift)
+- [ConnectorRunner](../../Packages/MacflareKit/Sources/MacflareKit/Model/Tunnels/ConnectorRunner.swift)
+- [ConnectorSetup](../../Packages/MacflareKit/Sources/MacflareKit/Model/Tunnels/ConnectorSetup.swift)
+- [LocalTunnels](../../Packages/MacflareKit/Sources/MacflareKit/Model/Tunnels/LocalTunnels.swift)
+- [ConnectorDiscovery](../../Packages/MacflareKit/Sources/MacflareKit/Model/Tunnels/Network/ConnectorDiscovery.swift)
+- [TunnelAPI](../../Packages/MacflareKit/Sources/MacflareKit/Model/Tunnels/Network/TunnelAPI.swift)
+- [TunnelDocument](../../Packages/MacflareKit/Sources/MacflareKit/Model/Tunnels/TunnelDocument.swift)
+- [TunnelYAML](../../Packages/MacflareKit/Sources/MacflareKit/Model/Tunnels/TunnelYAML.swift)
+- [TunnelFixture](../../Packages/MacflareKit/Sources/MacflareKit/Previews/Tunnels/TunnelFixture.swift)
+- [BootExport](../../Packages/MacflareKit/Sources/MacflareKit/View/Tunnels/BootExport.swift)
+- [TunnelEditor](../../Packages/MacflareKit/Sources/MacflareKit/View/Tunnels/TunnelEditor.swift)
+- [TunnelSheet](../../Packages/MacflareKit/Sources/MacflareKit/View/Tunnels/TunnelSheet.swift)
+- [TunnelsView](../../Packages/MacflareKit/Sources/MacflareKit/View/Tunnels/TunnelsView.swift)

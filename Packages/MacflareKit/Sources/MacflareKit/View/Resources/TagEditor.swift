@@ -134,7 +134,7 @@ struct TagEditor: View {
                 }
             }
             .frame(minHeight: 110, idealHeight: 170)
-            Text(simulated ? "Changes last only for this demo." : live ? "Save updates tags in Cloudflare. You may be asked to allow Tag Write." : "Preview only. Open a live account to save tags.")
+            Text(simulated ? "Changes last only for this demo." : live ? "Saving tags requires Tag Write access." : "Preview only. Open a live account to save tags.")
                 .font(.callout).foregroundStyle(.secondary)
             HStack {
                 Text("\(changes.count) Changes").foregroundStyle(.secondary)

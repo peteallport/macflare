@@ -10,6 +10,7 @@ import SwiftUI
 struct ResourceWorkspace: View {
     let account: String
     let store: ResourceStore
+    @Binding var section: Workspace
     var frozen = false
     var remember = false
     let access: CloudflareAuthManager?
@@ -27,6 +28,7 @@ struct ResourceWorkspace: View {
     @State private var local = LocalResourceChanges()
     @State private var tagSave: TagSaveRequest?
     @State private var saveNotice: String?
+    @State private var needsTagAccess = false
     @State private var storageError = false
     @State private var restoring = false
     @State private var search = ""
@@ -37,21 +39,33 @@ struct ResourceWorkspace: View {
     @State private var alternate = true
     @State private var showKeys = true
     @State private var inspector = true
+    @State private var showMap = true
+    @State private var sampleTunnels: TunnelsController?
+    @State private var scanning = false
+    // WorkspaceNavigation and TablePreference share the projected width binding.
+    // periphery:ignore
     @State private var sidebarWidth: Double
     @State private var inspectorWidth: Double
     @State private var revision = 0
 
-    init(account: String, store: ResourceStore, frozen: Bool = false, remember: Bool = false,
+    init(account: String, store: ResourceStore, section: Binding<Workspace> = .constant(.resources),
+         frozen: Bool = false, remember: Bool = false,
          access: CloudflareAuthManager? = nil, demo: DemoEnvironment? = nil,
          initialSearch: String = "", initialSelection: Set<Resource.ID> = [],
          onDemoChange: ((String, Set<Resource.ID>) -> Void)? = nil,
          load: @escaping @MainActor (String) async throws -> InventorySnapshot) {
         self.account = account
         self.store = store
+        _section = section
         self.frozen = frozen
         self.demo = demo
         self.onDemoChange = demo == nil ? nil : onDemoChange
         self.access = demo == nil ? access : nil
+        var browser = TunnelBrowserState()
+        #if DEBUG
+        if let seed = demo?.replaySeed { browser = seed.tunnels }
+        #endif
+        _sampleTunnels = State(initialValue: self.access == nil ? TunnelFixture.controller(browser: browser) : nil)
         let persist = remember && demo == nil
         self.remember = persist
         _sidebarWidth = State(initialValue: persist ? WorkspacePanel.sidebar.preferredWidth() : WorkspacePanel.sidebar.initial)
@@ -66,6 +80,7 @@ struct ResourceWorkspace: View {
                 _filter = State(initialValue: seed.filter)
                 _tokens = State(initialValue: seed.tokens)
                 _inspector = State(initialValue: seed.inspector)
+                _showMap = State(initialValue: seed.showMap)
             }
             #endif
             var initial = SavedRows()
@@ -79,7 +94,8 @@ struct ResourceWorkspace: View {
     #if DEBUG
     private var replayState: DemoEnvironment.WorkspaceState? {
         guard demo?.onReplayChange != nil else { return nil }
-        return .init(proposals: proposals, notice: saveNotice, filter: filter, tokens: tokens, inspector: inspector)
+        return .init(proposals: proposals, notice: saveNotice, filter: filter, tokens: tokens, inspector: inspector,
+                     section: section, showMap: showMap, tunnels: sampleTunnels?.browser ?? .init())
     }
     #endif
 
@@ -143,11 +159,9 @@ struct ResourceWorkspace: View {
     private func submitTags(_ request: TagSaveRequest) async {
         guard let access else { return }
         defer { tagSave = nil }
-        if !access.canWriteTags {
-            await access.updateAccess(account: account, tagWrite: true)
-        }
         guard !Task.isCancelled else { return }
         guard access.canWriteTags, access.accounts.contains(where: { $0.id == account }) else {
+            needsTagAccess = !access.canWriteTags
             saveNotice = "Tag Write access is required. Your changes are still in preview."
             return
         }
@@ -192,8 +206,72 @@ struct ResourceWorkspace: View {
         if selection != restored { selection = restored }
     }
 
+    private func inventory(rows: [Resource], visible: [Resource], selected: [Resource], names: [String: String],
+                           grouping: ResourceGrouping, selection selectedRows: Binding<Set<ResourceSelection>>) -> some View {
+        let focus = selected.first ?? visible.first { $0.id.type == "worker" }
+            ?? visible.first { $0.id.type == "cloudflared_tunnel" } ?? visible.first
+        return MapTable(showingMap: showMap && focus != nil) { header in
+            if let focus {
+                ResourceMapView(account: account, access: access, simulated: demo != nil,
+                                items: store.resources(for: account), focus: focus.id, headerHeight: header,
+                                scanning: $scanning) { destination in
+                    guard let row = rows.first(where: { $0.id == destination }),
+                          let group = ResourceGroup.sections([row], by: grouping).first else { return }
+                    if !visible.contains(where: { $0.id == destination }) {
+                        clearSearch()
+                        filter = ResourceFilter()
+                    }
+                    selectedRows.wrappedValue = [ResourceSelection(id: destination, section: group.id)]
+                }
+                .id(store.snapshot?.updated)
+            }
+        } table: {
+            ResourceList(rows: visible, domains: names, grouping: grouping, selection: selectedRows, columns: $columns,
+                         proposed: Set(proposals.keys), showInspector: { inspector = true },
+                         editTags: { row, key in editing = TagEditRequest(rows: [row], key: key) },
+                         review: { batch = $0 }, manageTags: { editing = TagEditRequest(rows: $0) }, compact: compact, alternate: alternate)
+                .overlay {
+                    if visible.isEmpty {
+                        if store.refreshing && store.snapshot == nil {
+                            ProgressView("Loading resources")
+                        } else if rows.isEmpty, !proposals.isEmpty || !local.entries.isEmpty {
+                            ContentUnavailableView("No Resources to Show", systemImage: "tray")
+                        } else if rows.isEmpty,
+                                  store.snapshot?.issues.contains(where: { $0.hasSuffix("access denied") }) == true {
+                            ContentUnavailableView {
+                                Label("Resource Access Required", systemImage: "lock.icloud")
+                            } description: {
+                                Text("Check your registered read permissions and sign in again.")
+                            }
+                        } else if store.refreshing {
+                            ProgressView("Checking more resource types")
+                        } else if !search.isEmpty || !tokens.isEmpty || filter != ResourceFilter() {
+                            ContentUnavailableView {
+                                Label("No Matches", systemImage: "magnifyingglass")
+                            } actions: {
+                                if !search.isEmpty || !tokens.isEmpty {
+                                    Button("Clear Search", action: clearSearch)
+                                } else {
+                                    Button("Show All Resources") { filter = ResourceFilter() }
+                                }
+                            }
+                        } else if store.failure != nil || store.snapshot?.issues.isEmpty == false {
+                            ContentUnavailableView("Resources Unavailable", systemImage: "exclamationmark.cloud",
+                                                   description: Text("Check coverage and the OAuth client’s read permissions."))
+                        } else {
+                            ContentUnavailableView {
+                                Label("No Resources Found", systemImage: "tray")
+                            } actions: {
+                                if !frozen { Button("Refresh Resources") { revision += 1 } }
+                            }
+                        }
+                    }
+                }
+        }
+    }
+
     private func refreshResources() async {
-        guard tagSave == nil, !Task.isCancelled else { return }
+        guard section == .resources, tagSave == nil, !Task.isCancelled else { return }
         store.select(account)
         while !Task.isCancelled {
             await store.refresh(load)
@@ -241,11 +319,9 @@ struct ResourceWorkspace: View {
         })
         let ids = Set(selection.map(\.id))
         let selected = visible.filter { ids.contains($0.id) }
-        NavigationSplitView {
-            ResourceSidebar(rows: rows, tokens: $tokens, showKeys: showKeys)
-                .navigationSplitViewColumnWidth(min: 155, ideal: sidebarWidth, max: 360)
-                .background { WorkspacePanel.sidebar.trackWidth($sidebarWidth) }
-        } detail: {
+        let tunnelAccount = access?.accounts.first { $0.id == account }
+        WorkspaceNavigation(section: $section, account: tunnelAccount, sampleTunnels: sampleTunnels,
+                            sidebarWidth: $sidebarWidth, showKeys: showKeys, rows: rows, tokens: $tokens) {
             VStack(spacing: 0) {
                 if !proposals.isEmpty || invalidated {
                     HStack {
@@ -280,47 +356,7 @@ struct ResourceWorkspace: View {
                     }
                     .padding(.horizontal, 12).padding(.vertical, 8)
                 }
-                ResourceList(rows: visible, domains: names, grouping: grouping, selection: selectedRows, columns: $columns,
-                             proposed: Set(proposals.keys), showInspector: { inspector = true },
-                             editTags: { row, key in editing = TagEditRequest(rows: [row], key: key) },
-                             review: { batch = $0 }, manageTags: { editing = TagEditRequest(rows: $0) }, compact: compact, alternate: alternate)
-                    .overlay {
-                        if visible.isEmpty {
-                            if store.refreshing && store.snapshot == nil {
-                                ProgressView("Loading resources")
-                            } else if rows.isEmpty, !proposals.isEmpty || !local.entries.isEmpty {
-                                ContentUnavailableView("No Resources to Show", systemImage: "tray")
-                            } else if rows.isEmpty,
-                                      store.snapshot?.issues.contains(where: { $0.hasSuffix("access denied") }) == true {
-                                ContentUnavailableView {
-                                    Label("Resource Access Required", systemImage: "lock.icloud")
-                                } description: {
-                                    Text("Check your registered read permissions and sign in again.")
-                                }
-                            } else if store.refreshing {
-                                ProgressView("Checking more resource types")
-                            } else if !search.isEmpty || !tokens.isEmpty || filter != ResourceFilter() {
-                                ContentUnavailableView {
-                                    Label("No Matches", systemImage: "magnifyingglass")
-                                } actions: {
-                                    if !search.isEmpty || !tokens.isEmpty {
-                                        Button("Clear Search", action: clearSearch)
-                                    } else {
-                                        Button("Show All Resources") { filter = ResourceFilter() }
-                                    }
-                                }
-                            } else if store.failure != nil || store.snapshot?.issues.isEmpty == false {
-                                ContentUnavailableView("Resources Unavailable", systemImage: "exclamationmark.cloud",
-                                                       description: Text("Check coverage and the OAuth client’s read permissions."))
-                            } else {
-                                ContentUnavailableView {
-                                    Label("No Resources Found", systemImage: "tray")
-                                } actions: {
-                                    if !frozen { Button("Refresh Resources") { revision += 1 } }
-                                }
-                            }
-                        }
-                    }
+                inventory(rows: rows, visible: visible, selected: selected, names: names, grouping: grouping, selection: selectedRows)
                 Divider()
                 ResourceStatus(store: store, count: visible.count, frozen: frozen, selectionCount: selected.count,
                                account: account, access: access, simulated: demo != nil) { type in
@@ -329,7 +365,6 @@ struct ResourceWorkspace: View {
                     tokens = [.type(type)]
                 }
             }
-            .modifier(ResourceHeader())
             .inspector(isPresented: $inspector) {
                 ResourceInspector(rows: selected, domains: names, simulated: demo != nil, edit: { editing = TagEditRequest(rows: selected) })
                     .inspectorColumnWidth(min: 230, ideal: inspectorWidth, max: 440)
@@ -351,11 +386,14 @@ struct ResourceWorkspace: View {
             // while AppKit assembles navigation items can invalidate minSize.
             .toolbar {
                 ResourceFiltersToolbar(domains: domains, names: names, types: types, keys: keys,
-                                       filter: $filter, tokens: $tokens, search: $search)
+                                       filter: $filter, tokens: $tokens, search: $search,
+                                       showMap: $showMap, scanning: $scanning,
+                                       canScan: !frozen && (demo != nil || access != nil) && !visible.isEmpty && !store.refreshing
+                                           && (types.contains("worker") || types.contains("pages_project")))
                 ResourceLayoutToolbar(groupChoice: groupChoice, keys: keys, compact: $compact,
-                                      alternate: $alternate, showKeys: $showKeys, columns: $columns,
+                                      alternate: $alternate, showKeys: $showKeys, showMap: $showMap, columns: $columns,
                                       resetLayout: resetLayout)
-                ResourceActionsToolbar(selected: selected, frozen: frozen, refreshing: store.refreshing,
+                ResourceActionsToolbar(selected: selected, frozen: frozen, refreshing: store.refreshing || scanning,
                                        batch: $batch, editing: $editing, inspector: $inspector,
                                        refresh: { revision += 1 })
             }
@@ -365,7 +403,13 @@ struct ResourceWorkspace: View {
             if let tagSave { await submitTags(tagSave) }
         }
         .alert(demo == nil ? "Tag Changes" : "Demo Changes", isPresented: Binding(get: { saveNotice != nil }, set: { if !$0 { saveNotice = nil } })) {
-            Button("OK", role: .cancel) { saveNotice = nil }
+            if needsTagAccess, let access {
+                Button("Update Access") {
+                    needsTagAccess = false
+                    Task { await access.updateAccess(account: account, tagWrite: true) }
+                }
+            }
+            Button("OK", role: .cancel) { saveNotice = nil; needsTagAccess = false }
         } message: {
             Text(saveNotice ?? "")
         }
@@ -412,7 +456,7 @@ struct ResourceWorkspace: View {
         .modifier(TablePreference(key: WorkspacePanel.inspector.key, value: $inspectorWidth, enabled: remember))
         .modifier(TablePreference(key: SavedRows.key(account), value: preferences, enabled: remember))
         .background {
-            if remember { LiveTagPreference(showKeys: $showKeys) }
+            if remember { LiveWorkspacePreferences(showKeys: $showKeys, showMap: $showMap) }
         }
         #if DEBUG
         .onChange(of: replayState) { _, state in
@@ -440,46 +484,26 @@ struct ResourceWorkspace: View {
             filter.domain = UserDefaults.standard.string(forKey: "resourceDomain." + account)
         }
         .onChange(of: phase) { _, newPhase in
-            if demo == nil && !frozen && newPhase == .active && !store.refreshing,
+            if section == .resources && demo == nil && !frozen && newPhase == .active && !store.refreshing,
                store.snapshot.map({ Date().timeIntervalSince($0.updated) >= 60 }) ?? true { revision += 1 }
         }
-        .task(id: [revision, access?.accessRevision ?? 0, tagSave == nil ? 0 : 1]) {
+        .task(id: [revision, access?.accessRevision ?? 0, tagSave == nil ? 0 : 1, section == .resources ? 1 : 0]) {
             await refreshResources()
         }
     }
 }
 
-private struct ResourceSidebar: View {
-    let rows: [Resource]
-    @Binding var tokens: [SearchToken]
-    let showKeys: Bool
-    // The collapsible Section consumes the projected binding.
-    // periphery:ignore
-    @State private var keysExpanded = true
-
-    var body: some View {
-        List(selection: .constant(ResourceScope.all)) {
-            Label("Resources", systemImage: "square.grid.2x2")
-                .badge(rows.count).tag(ResourceScope.all)
-            if showKeys {
-                Section("Tags", isExpanded: $keysExpanded) {
-                    SidebarTags(rows: rows, tokens: $tokens)
-                        .selectionDisabled()
-                }
-            }
-        }
-        .listStyle(.sidebar)
-        .monospacedDigit()
-    }
-}
-
-/// Only the live workspace reads or writes the Debug Settings preference.
-private struct LiveTagPreference: View {
+/// Only the live workspace reads or writes these local preferences.
+private struct LiveWorkspacePreferences: View {
     @Binding var showKeys: Bool
+    @Binding var showMap: Bool
+    @AppStorage("showResourceMap") private var storedMap = true
     @AppStorage("debug.showTagKeys") private var stored = true
 
     var body: some View {
         Color.clear
+            .onChange(of: storedMap, initial: true) { showMap = storedMap }
+            .onChange(of: showMap) { storedMap = showMap }
             .onChange(of: stored, initial: true) { showKeys = stored }
             .onChange(of: showKeys) { stored = showKeys }
             .allowsHitTesting(false)

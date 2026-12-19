@@ -9,6 +9,16 @@ import MacflareKit
 import SwiftUI
 
 @main
+enum MacflareEntry {
+    @MainActor static func main() async {
+        if CommandLine.arguments.dropFirst() == ["--tunnel-login"] {
+            await CommunityScene.runTunnelsAtLogin()
+        } else {
+            MacflareApp.main()
+        }
+    }
+}
+
 struct MacflareApp: App {
     var body: some Scene { CommunityScene() }
 }

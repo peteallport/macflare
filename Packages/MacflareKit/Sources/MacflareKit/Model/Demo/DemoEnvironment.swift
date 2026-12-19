@@ -51,6 +51,9 @@ final class DemoEnvironment {
         var filter = ResourceFilter()
         var tokens = [SearchToken]()
         var inspector = true
+        var section = Workspace.resources
+        var showMap = true
+        var tunnels = TunnelBrowserState()
     }
 
     var replaySeed: WorkspaceState?
@@ -103,9 +106,12 @@ final class DemoEnvironment {
             guard let edit = edits[row.id] else { return row }
             return edit.updated
         }
-        snapshot = InventorySnapshot(resources: updated, issues: snapshot.issues, updated: snapshot.updated)
+        snapshot = InventorySnapshot(resources: updated, issues: snapshot.issues, updated: snapshot.updated.addingTimeInterval(1))
         onCommit?(snapshot)
     }
+
+    static let edgeWorker = Resource(id: .init(type: "worker", raw: "sample-1"), name: "edge-router", zone: nil,
+                                     tags: ["environment": "staging", "team": "Payments"])
 
     /// The same input always gives the same identities, parent relationships, and initial revision.
     static func sample(profile: DemoProfile = .personal, count: Int? = nil) -> InventorySnapshot {
@@ -115,7 +121,23 @@ final class DemoEnvironment {
         rows.reserveCapacity(total)
         let services = ["worker", "d1_database", "kv_namespace", "r2_bucket", "queue", "dns_record"]
         let teams = ["Platform", "Payments", "Search", "Analytics"]
+        // Keep the example relationships in the same inventory used by the table and replay.
+        let tunnel = TunnelFixture.development
+        let examples: [Int: Resource] = [
+            1: edgeWorker,
+            7: Resource(id: .init(type: "worker_domain", raw: "api"), name: "api.example.test",
+                        zone: "example", tags: nil, workerScript: edgeWorker.name),
+            8: Resource(id: .init(type: "worker_route", raw: "route"), name: "example.test/v1/*",
+                        zone: "example", tags: nil, workerScript: edgeWorker.name),
+            9: Resource(id: .init(type: "cloudflared_tunnel", raw: tunnel.id), name: tunnel.title, zone: nil, tags: nil),
+            10: Resource(id: .init(type: "pages_project", raw: "web"), name: "storefront", zone: nil, tags: nil),
+        ]
+        let serviceNames = [2: "orders", 3: "sessions", 4: "product-images", 5: "fulfillment"]
         for index in 0 ..< total {
+            if let example = examples[index] {
+                rows.append(example)
+                continue
+            }
             let domain = index / 40
             let offset = index % 40
             let zone = domain == 0 ? "example" : "example-\(domain)"
@@ -124,8 +146,7 @@ final class DemoEnvironment {
             switch type {
             case "zone": name = "\(zone).test"
             case "dns_record": name = (offset == 6 ? "www" : "api-\(offset)") + ".\(zone).test"
-            case "worker" where index == 1: name = "edge-router"
-            default: name = type.replacingOccurrences(of: "_", with: "-") + "-\(index)"
+            default: name = serviceNames[index] ?? type.replacingOccurrences(of: "_", with: "-") + "-\(index)"
             }
             let tags = index.isMultiple(of: 3) ? [:] : [
                 "environment": index.isMultiple(of: 2) ? "production" : "staging",

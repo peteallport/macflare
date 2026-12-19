@@ -31,6 +31,8 @@ final class ResourceReplay {
 
     enum Scenario: String, CaseIterable {
         case inspect = "Inspect a Worker"
+        case map = "Inspect a Resource Map"
+        case tunnels = "Browse Tunnels"
         case pending = "Review a Tag Change"
         case rejected = "Retry a Read-Only Save"
         case recovery = "Recover From Rate Limiting"
@@ -64,10 +66,28 @@ final class ResourceReplay {
     func load(_ scenario: Scenario) {
         reset(to: scenario == .rejected ? .restricted : .personal)
         switch scenario {
-        case .inspect:
+        case .inspect, .map:
             guard let worker = current.snapshot.resources.first(where: { $0.id.type == "worker" }) else { break }
+            if scenario == .map {
+                var state = current.workspace
+                state.showMap = false
+                record(state, from: generation)
+            }
             record(search: worker.name, selection: [], from: generation)
             record(search: worker.name, selection: [worker.id], from: generation)
+            if scenario == .map {
+                var state = current.workspace
+                state.showMap = true
+                record(state, from: generation)
+            }
+        case .tunnels:
+            var state = current.workspace
+            state.section = .tunnels
+            record(state, from: generation)
+            state.tunnels.selected = TunnelFixture.development.id
+            record(state, from: generation)
+            state.tunnels.showingMap = true
+            record(state, from: generation)
         case .pending, .rejected:
             guard let row = current.snapshot.resources.first(where: { $0.canPreviewTags }) else { return }
             record(search: "", selection: [row.id], from: generation)
@@ -121,7 +141,22 @@ final class ResourceReplay {
     func record(_ state: DemoEnvironment.WorkspaceState, from source: UUID) {
         guard generation == source, current.workspace != state else { return }
         let label: String
-        if current.workspace.notice != state.notice {
+        if current.workspace.section != state.section {
+            label = state.section == .tunnels ? String(localized: "Open Tunnels", bundle: .module)
+                : String(localized: "Open Resources", bundle: .module)
+        } else if current.workspace.tunnels.showingMap != state.tunnels.showingMap {
+            label = state.tunnels.showingMap ? String(localized: "Show Tunnel Map", bundle: .module)
+                : String(localized: "Hide Tunnel Map", bundle: .module)
+        } else if current.workspace.tunnels.search != state.tunnels.search {
+            label = String(localized: "Find Tunnels", bundle: .module)
+        } else if current.workspace.tunnels.filter != state.tunnels.filter {
+            label = String(localized: "Filter Tunnels", bundle: .module)
+        } else if current.workspace.tunnels.selected != state.tunnels.selected {
+            label = String(localized: "Selection", bundle: .module)
+        } else if current.workspace.showMap != state.showMap {
+            label = state.showMap ? String(localized: "Show Resource Map", bundle: .module)
+                : String(localized: "Hide Resource Map", bundle: .module)
+        } else if current.workspace.notice != state.notice {
             label = state.notice == nil ? "Dismiss Notice" : "Save Failed"
         } else if current.workspace.proposals != state.proposals {
             label = state.proposals.isEmpty ? "Discard Changes" : "Preview Changes"
@@ -201,7 +236,7 @@ struct ReplayWorkspace: View {
             .fixedSize()
             Menu("Scenarios") {
                 ForEach(ResourceReplay.Scenario.allCases, id: \.self) { item in
-                    Button(item.rawValue) { replay.load(item) }
+                    Button { replay.load(item) } label: { Text(LocalizedStringKey(item.rawValue), bundle: .module) }
                 }
             }
             .fixedSize()
@@ -256,19 +291,23 @@ private struct ReplaySession: View {
     let source: UUID
     @State private var demo: DemoEnvironment
     @State private var store = ResourceStore()
+    @State private var section: Workspace
 
     init(replay: ResourceReplay, source: UUID) {
         self.replay = replay
         self.source = source
-        _demo = State(initialValue: replay.session(from: source))
+        let session = replay.session(from: source)
+        _demo = State(initialValue: session)
+        _section = State(initialValue: session.replaySeed?.section ?? .resources)
     }
 
     var body: some View {
-        ResourceWorkspace(account: "demo", store: store, demo: demo,
+        ResourceWorkspace(account: "demo", store: store, section: $section, demo: demo,
                           initialSearch: replay.current.search, initialSelection: replay.current.selection,
                           onDemoChange: { replay.record(search: $0, selection: $1, from: source) }) {
             try await demo.load($0)
         }
+        .modifier(ResourceHeader(section: section))
     }
 }
 #endif

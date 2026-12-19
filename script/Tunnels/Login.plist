@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>
+<key>Label</key><string>com.macflare.tunnels.login</string>
+<key>BundleProgram</key><string>Contents/MacOS/macflare</string>
+<key>ProgramArguments</key><array><string>macflare</string><string>--tunnel-login</string></array>
+<key>RunAtLoad</key><true/>
+<key>ProcessType</key><string>Background</string>
+</dict></plist>

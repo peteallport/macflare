@@ -26,14 +26,23 @@ def convert(source):
     text = re.sub(r'(?m)^\s*validationLevel = 1;$', '', text)
     # The old reader expects explicit phase defaults. Preserve any nondefault
     # behavior by failing if Xcode changes its output instead of guessing.
-    phases = {'PBXSourcesBuildPhase', 'PBXResourcesBuildPhase', 'PBXFrameworksBuildPhase'}
+    phases = {'PBXSourcesBuildPhase', 'PBXResourcesBuildPhase', 'PBXFrameworksBuildPhase', 'PBXShellScriptBuildPhase'}
     for item in objects.values():
         if item['isa'] in phases:
             if 'buildActionMask' in item or 'runOnlyForDeploymentPostprocessing' in item:
                 raise SystemExit('Explicit phase settings require compatibility review.')
             item.update(buildActionMask='2147483647', runOnlyForDeploymentPostprocessing='0')
-    text = re.sub(r'(?m)^\t{3}isa = PBX(?:Sources|Resources|Frameworks)BuildPhase;$',
+        if item['isa'] == 'PBXShellScriptBuildPhase':
+            # Xcode 27 exports script lines as an array and omits the empty files list.
+            # Only the single-line form can be unwrapped without guessing line endings.
+            script = item.get('shellScript')
+            if not isinstance(script, list) or len(script) != 1 or 'files' in item:
+                raise SystemExit('Unexpected script phase. Review the CodeQL compatibility conversion.')
+            item.update(files=[], shellScript=script[0])
+    text = re.sub(r'(?m)^\t{3}isa = PBX(?:Sources|Resources|Frameworks|ShellScript)BuildPhase;$',
                   r'\g<0>\n\t\t\tbuildActionMask = 2147483647;\n\t\t\trunOnlyForDeploymentPostprocessing = 0;', text)
+    text = re.sub(r'(?m)^\t{3}shellScript = \(\n\t{4}(.+),\n\t{3}\);$',
+                  r'\t\t\tfiles = ();\n\t\t\tshellScript = \1;', text)
     if parse(text) != expected:
         raise SystemExit('Unexpected change to the CodeQL project graph.')
     return text

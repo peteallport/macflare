@@ -29,9 +29,11 @@ final class CloudflareAuthManager {
     @ObservationIgnored private let configuration: CloudflareOAuthConfig
     @ObservationIgnored private let now: @MainActor () -> Date
     @ObservationIgnored private var token: AuthToken? {
-        didSet { grantedReadCount = grantedScopes.map(Self.readCount) }
+        didSet { grantedScopes = token?.scope.map { Set($0.split(whereSeparator: \.isWhitespace).map(String.init)) } }
     }
-    private(set) var grantedReadCount: Int?
+    private(set) var grantedScopes: Set<String>?
+    var grantedReadCount: Int? { grantedScopes.map(Self.readCount) }
+    var signInAccess = CloudflareWriteAccess()
     @ObservationIgnored private var generation = 0
     @ObservationIgnored private var refreshTask: Task<AuthToken, Error>?
     @ObservationIgnored private var refreshID: UUID?
@@ -141,38 +143,48 @@ final class CloudflareAuthManager {
 
     var requestedScopes: Set<String> { Set(configuration.scopes) }
 
-    var grantedScopes: Set<String>? {
-        token?.scope.map { Set($0.split(whereSeparator: \.isWhitespace).map(String.init)) }
-    }
-
     var canWriteTags: Bool { grantedScopes?.contains("tag.write") == true }
 
-    private func authorize(_ expectedGeneration: Int, tagWrite: Bool = false) async throws -> AuthToken {
+    private func authorize(_ expectedGeneration: Int, additional: Set<String>) async throws -> AuthToken {
         let pkce = PKCE()
         let expectedState = PKCE.makeState()
-        let authURL = makeAuthorizationURL(pkce: pkce, state: expectedState, tagWrite: tagWrite)
+        let scopes = configuration.scopes + additional.subtracting(configuration.scopes).sorted()
+        let authURL = makeAuthorizationURL(pkce: pkce, state: expectedState, scopes: scopes)
         let callback = try await authorizer.authorize(
             url: authURL,
             redirectURI: configuration.redirectURI
         )
         try checkGeneration(expectedGeneration)
         let code = try authorizationCode(from: callback, expectedState: expectedState)
-        return try await exchange(code: code, verifier: pkce.codeVerifier)
+        let issued = try await exchange(code: code, verifier: pkce.codeVerifier)
+        // RFC 6749 §5.1 permits omission only when the grant matches this request.
+        // Never infer permissions for a stored session or an explicit partial grant.
+        guard issued.scope == nil else { return issued }
+        return AuthToken(accessToken: issued.accessToken, refreshToken: issued.refreshToken,
+                         tokenType: issued.tokenType, scope: scopes.joined(separator: " "), expiresAt: issued.expiresAt)
     }
 
     /// Keep the working session until the replacement has been authorized,
     /// checked against the selected account, and saved successfully.
-    func updateAccess(account: String, tagWrite: Bool = false) async {
+    func updateAccess(account: String, tagWrite: Bool = false, tunnelScopes: Set<String> = []) async {
         guard state.isSignedIn, !updatingAccess, !isLoadingAccounts else { return }
         updatingAccess = true
         defer { updatingAccess = false }
         let expected = generation
         do {
             let wantsTags = tagWrite || canWriteTags
-            let replacement = try await authorize(expected, tagWrite: wantsTags)
+            let allowed = CloudflareWriteAccess(tunnels: true, dns: true).scopes
+            var additional = allowed.intersection((grantedScopes ?? []).union(tunnelScopes))
+            if wantsTags { additional.formUnion(CloudflareWriteAccess(tags: true).scopes) }
+            let replacement = try await authorize(expected, additional: additional)
             try checkGeneration(expected)
             if wantsTags, replacement.scope?.split(separator: " ").contains("tag.write") != true {
                 accountError = "Cloudflare did not grant Tag Write. Check the OAuth client and account permissions."
+                return
+            }
+            let received = Set((replacement.scope ?? "").split(separator: " ").map(String.init))
+            guard additional.isSubset(of: received) else {
+                accountError = "Cloudflare did not grant the requested permissions. Check the client registration."
                 return
             }
             let client = CloudflareAPIClient(tokenProvider: { replacement.accessToken },
@@ -212,7 +224,7 @@ final class CloudflareAuthManager {
         sessionNotice = nil
         shouldRetryRestore = false
         do {
-            let newToken = try await authorize(expectedGeneration)
+            let newToken = try await authorize(expectedGeneration, additional: signInAccess.scopes)
             try checkGeneration(expectedGeneration)
             try keychain?.save(newToken)
             if keychain == nil {
@@ -235,6 +247,7 @@ final class CloudflareAuthManager {
     /// Failed deletion/revocation stays visible without restoring local access.
     func signOut() async {
         let refreshToken = token?.refreshToken
+        signInAccess = CloudflareWriteAccess()
         beginNewGeneration()
         let expectedGeneration = generation
         token = nil
@@ -405,11 +418,7 @@ final class CloudflareAuthManager {
 
     // MARK: - Requests and callback validation
 
-    private func makeAuthorizationURL(pkce: PKCE, state: String, tagWrite: Bool) -> URL {
-        var scopes = configuration.scopes
-        if tagWrite {
-            for scope in ["tag.read", "tag.write"] where !scopes.contains(scope) { scopes.append(scope) }
-        }
+    private func makeAuthorizationURL(pkce: PKCE, state: String, scopes: [String]) -> URL {
         var components = URLComponents(url: configuration.authorizationEndpoint, resolvingAgainstBaseURL: false)!
         components.queryItems = [
             URLQueryItem(name: "response_type", value: "code"),
@@ -441,6 +450,7 @@ final class CloudflareAuthManager {
         if !errors.isEmpty {
             guard errors.count == 1, codes.isEmpty else { throw OAuthError.invalidCallbackURL }
             if errors[0].value == "access_denied" { throw OAuthError.userCancelled }
+            if errors[0].value == "invalid_scope" { throw OAuthError.invalidScope }
             // Avoid reflecting arbitrary callback text into the app or logs.
             throw OAuthError.server("Cloudflare could not complete authorization. Please try again.")
         }
@@ -483,6 +493,7 @@ final class CloudflareAuthManager {
             struct TokenError: Decodable { let error: String? }
             let code = (try? JSONDecoder().decode(TokenError.self, from: data))?.error
             if code == "invalid_grant" { throw OAuthError.invalidGrant }
+            if code == "invalid_scope" { throw OAuthError.invalidScope }
             if code == "invalid_client" {
                 throw OAuthError.server("Cloudflare rejected Macflare's OAuth client configuration. Check the registered client ID and redirect URI.")
             }

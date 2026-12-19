@@ -54,6 +54,64 @@ struct DiagnosticsTests {
     }
 
     #if DEBUG
+    @Test func replayRestoresMapVisibilityAndSelectedWorkerBeforeBranchingToTunnels() throws {
+        let replay = ResourceReplay()
+        replay.load(.map)
+        let worker = try #require(replay.current.selection.first)
+        #expect(worker.type == "worker")
+        #expect(replay.current.workspace.showMap)
+        let checkpoint = replay.position
+        let abandoned = replay.session(from: replay.generation)
+        replay.seek(checkpoint - 1)
+        let hidden = try #require(replay.session(from: replay.generation).replaySeed)
+        #expect(!hidden.showMap)
+        #expect(replay.current.selection == [worker])
+        replay.seek(checkpoint)
+        #expect(replay.session(from: replay.generation).replaySeed?.showMap == true)
+        replay.seek(checkpoint - 1)
+        var next = hidden
+        next.section = .tunnels
+        replay.record(next, from: replay.generation)
+        abandoned.onReplayChange?(.init())
+        #expect(replay.branches == 1)
+        #expect(replay.current.workspace == next)
+        #expect(replay.current.label == "Open Tunnels")
+        replay.load(.tunnels)
+        #expect(replay.session(from: replay.generation).replaySeed?.section == .tunnels)
+        replay.seek(0)
+        #expect(replay.current.workspace.section == .resources)
+        #expect(replay.branches == 0)
+    }
+
+    @Test func tunnelReplayRestoresSelectionAndFiltersWithoutLiveAccess() throws {
+        let replay = ResourceReplay()
+        replay.load(.tunnels)
+        let map = replay.position
+        let initial = replay.current.workspace
+        #expect(initial.tunnels.showingMap)
+        #expect(initial.tunnels.selected == TunnelFixture.development.id)
+        let abandoned = replay.session(from: replay.generation)
+        replay.seek(map - 1)
+        #expect(!replay.current.workspace.tunnels.showingMap)
+        #expect(replay.current.workspace.tunnels.selected == initial.tunnels.selected)
+        replay.seek(map - 2)
+        #expect(replay.current.workspace.tunnels.selected == nil)
+        var changed = replay.current.workspace
+        changed.tunnels.filter = .mac
+        changed.tunnels.search = "trycloudflare"
+        replay.record(changed, from: replay.generation)
+        abandoned.onReplayChange?(initial)
+        replay.seek(replay.position)
+        let seed = try #require(replay.session(from: replay.generation).replaySeed)
+        let controller = TunnelFixture.controller(browser: seed.tunnels)
+        #expect(controller.isDemo)
+        #expect(controller.api == nil)
+        #expect(!controller.available)
+        #expect(controller.browser == changed.tunnels)
+        let matches = controller.rows(filter: controller.browser.filter, search: controller.browser.search)
+        #expect(matches.map(\.title) == ["sample.trycloudflare.com"])
+    }
+
     @Test func rewindRestoresCommittedRowsAndRejectsStaleActions() throws {
         let replay = ResourceReplay()
         let original = replay.generation
