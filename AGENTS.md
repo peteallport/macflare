@@ -15,7 +15,7 @@ Before marking UI work complete, identify the preview or signed build and use it
 - Read `CONTRIBUTING.md` for toolchain, build/test commands, signing, and dependency updates.
 - Target macOS 14.0+ only. iOS and iPadOS are possible future work, not current supported destinations. Preserve existing capability declarations unless the maintainer requests changes, and distinguish declared permissions from implemented features.
 - Use Swift 6 with complete strict concurrency checking for the app and tests. Keep UI state on `@MainActor`, use actors for shared mutable state, and pass `Sendable` values across isolation boundaries. Do not bypass diagnostics without a documented safety invariant.
-- Use Swift Package Manager and commit intentional changes to `Package.resolved`. Inject is the sole third-party dependency and its integration is Debug-only.
+- The app uses only the local MacflareKit package, which has no package dependencies. Keep Swapify in the development launcher and out of app targets, views, and CI builds.
 - Use Swift Testing for unit tests and XCTest for UI tests. SwiftData tests use in-memory stores. Verify Debug tests, Release, and hooks. Guard new SDK APIs for CodeQL’s older Xcode toolchain.
 - Keep personal signing edits intact and unstaged. The pre-commit hook validates the index without modifying files or staging changes; never assume it scrubs signing values.
 - Run SwiftFormat in lint mode and SwiftLint with the checked-in configuration. Keep the hook read-only: never autoformat, auto-fix, or stage files during a commit. See `CONTRIBUTING.md` for tool versions and full checks.

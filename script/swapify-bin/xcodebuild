@@ -8,8 +8,7 @@ case " $* " in
 esac
 # Swapify warms up with the smallest file. Avoid registering the unused
 # SwiftData sample class twice when the first patch loads.
-exec /usr/bin/xcodebuild "$@" -disableAutomaticPackageResolution -onlyUsePackageVersionsFromResolvedFile \
-  -clonedSourcePackagesDirPath "$PWD/build/SourcePackages" \
+exec /usr/bin/xcodebuild "$@" \
   CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= CODE_SIGN_ENTITLEMENTS= \
   EXCLUDED_SOURCE_FILE_NAMES=Item.swift PRODUCT_BUNDLE_IDENTIFIER=com.example.macflare.swapify \
   'SWIFT_ACTIVE_COMPILATION_CONDITIONS=$(inherited) MACFLARE_SWAPIFY'

@@ -73,8 +73,7 @@ app_pids() {
 }
 env -u CLOUDFLARE_CLIENT_ID -u CLOUDFLARE_RESOURCE_SCOPES xcodebuild -project "$repo_root/macflare.xcodeproj" -scheme "Macflare Community" \
   -configuration "$configuration" -destination "platform=macOS,arch=$(uname -m)" \
-  -derivedDataPath "$derived_data" -clonedSourcePackagesDirPath "$repo_root/build/SourcePackages" \
-  -disableAutomaticPackageResolution -onlyUsePackageVersionsFromResolvedFile \
+  -derivedDataPath "$derived_data" \
   "${signing_arguments[@]}" "${@:2}" build
 
 if [[ "$mode" == --build-only ]]; then

@@ -43,7 +43,7 @@ The launch check verifies process startup only. To exercise replacement and roll
 
 For live access, follow the [authentication setup](Docs/authentication.md). Debug and Release builds share the same runtime configuration mechanism. Ad hoc builds use memory-only sessions. Test persistence with a provisioned app using a separate development bundle ID and your own registration.
 
-Use these commands to run the Debug unit/UI tests and build Release with ad-hoc signing. The generated entitlement copies omit only push/iCloud claims that require provisioning, while retaining sandbox, file, network, and configuration-specific hot reload permissions. No Apple Developer account, provisioning profile, or signing certificate is needed for these checks; they do not validate provisioned cloud/push behavior:
+Use these commands to run the Debug unit/UI tests and build Release with ad hoc signing. Both configurations use the same entitlements. The generated copies omit push and iCloud claims that require provisioning and retain sandbox, file, and network permissions. These checks run without an Apple Developer account, provisioning profile, or signing certificate. They leave provisioned cloud and push behavior untested.
 
 ```bash
 python3 script/prepare_ad_hoc_entitlements.py Debug "$PWD/build/ad-hoc-Debug.entitlements"
@@ -51,7 +51,6 @@ xcodebuild test \
   -project macflare.xcodeproj -scheme "Macflare Community" \
   -configuration Debug -destination 'platform=macOS' \
   -parallel-testing-enabled NO \
-  -disableAutomaticPackageResolution -onlyUsePackageVersionsFromResolvedFile \
   MACFLARE_CODE_SIGN_ENTITLEMENTS="$PWD/build/ad-hoc-Debug.entitlements" \
   CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=YES CODE_SIGNING_ALLOWED=YES DEVELOPMENT_TEAM=
 
@@ -59,7 +58,6 @@ python3 script/prepare_ad_hoc_entitlements.py Release "$PWD/build/ad-hoc-Release
 xcodebuild build \
   -project macflare.xcodeproj -scheme "Macflare Community" \
   -configuration Release -destination 'generic/platform=macOS' \
-  -disableAutomaticPackageResolution -onlyUsePackageVersionsFromResolvedFile \
   ARCHS='arm64 x86_64' ONLY_ACTIVE_ARCH=NO \
   MACFLARE_CODE_SIGN_ENTITLEMENTS="$PWD/build/ad-hoc-Release.entitlements" \
   CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=YES CODE_SIGNING_ALLOWED=YES DEVELOPMENT_TEAM=
@@ -72,7 +70,7 @@ python3 -B -u script/test-pre-commit.py
 
 Unit tests use injected authentication dependencies and an in-memory SwiftData store. The welcome-screen UI test disables saved-session restoration in its Debug app process and checks the real sign-in control without opening Cloudflare or accessing the user's credentials. For an offline workspace, use a Debug scheme with environment variable `MACFLARE_UI_TESTING=1` and launch argument `-ResourceFixture`, or open the resource previews. The workspace UI test uses this fixture. The UI test host needs an active macOS graphical session; XCTest may request automation permission on a developer Mac.
 
-The [CI workflow](.github/workflows/macos.yml) runs staged-validation regressions, formatting, lint, and build/test checks in one fresh hosted Mac job. It builds Release for both Apple Silicon and Intel, cancels superseded runs, checks that the dependency lockfile remains unchanged, and keeps raw logs and `.xcresult` bundles off uploaded artifacts. It uses immutable commits for [checkout](https://github.com/actions/checkout/releases/tag/v7.0.1) and [artifact upload](https://github.com/actions/upload-artifact/releases/tag/v7.0.2); the existing Dependabot configuration proposes action updates.
+The [CI workflow](.github/workflows/macos.yml) checks the local Swift package graph before running staged-validation regressions, formatting, lint, and build/test checks in one fresh hosted Mac job. It builds Release for both Apple silicon and Intel, cancels superseded runs, and keeps raw logs and `.xcresult` bundles off uploaded artifacts. It uses immutable commits for [checkout](https://github.com/actions/checkout/releases/tag/v7.0.1) and [artifact upload](https://github.com/actions/upload-artifact/releases/tag/v7.0.2). Dependabot proposes action updates.
 
 ## App icon
 
@@ -86,9 +84,7 @@ Use Xcode 27 to build the approved Icon Composer 2 refractivity/specular setting
 
 ## Dependencies and hot reload
 
-Use Swift Package Manager for third-party dependencies. Commit [`macflare.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved`](macflare.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved) whenever intentionally changing a package version. Normal builds use the resolved versions and must not silently update them. The current pin is [Inject 1.5.2](https://github.com/krzysztofzablocki/Inject/tree/1.5.2).
-
-For an intentional dependency update, update the package in Xcode, review both the project requirement and lockfile diff, then run Debug tests and the Release build above. Do not delete the lockfile to fix a normal build.
+The app uses only the local [MacflareKit](Packages/MacflareKit/Package.swift) package. MacflareKit has no package dependencies, so neither Xcode nor Swift Package Manager needs a lockfile. Swapify is the sole hot-reload tool. Its CLI supplies the runtime at launch. App builds, tests, and CI run without installing Swapify.
 
 For interactive UI work on Apple silicon, the default Run action and `./script/build_and_run.sh` start [Swapify 0.5.0](https://github.com/tornikegomareli/swapify/releases/tag/v0.5.0). The first run builds the pinned CLI under `build/` with background launch enabled. No global installation or agent hooks are needed. The launcher warms up the app and watches Swift files until you press Control-C. Keep one watcher per worktree.
 
@@ -98,7 +94,7 @@ For interactive UI work on Apple silicon, the default Run action and `./script/b
 
 Save a view to reload it. To relaunch with a watcher already running, use `./script/swapify.sh run`. With the watcher stopped, use `./script/swapify.sh reload Packages/MacflareKit/Sources/MacflareKit/View/Resources/ResourceList.swift` for an explicit reload without snapshots. Rebuild for changes to model classes, startup, dependencies, or signing. Reloading files with class definitions can cause duplicate Objective-C class registrations.
 
-The reloadable app uses sample data and a separate ad hoc identity. Swapify disables App Sandbox and hardened runtime only for its Debug process. Keep the private `.swapify/` directory local. Use the wrapper so Xcode receives the fixture settings and locked packages. Use `./script/build_and_run.sh --verify` for live sign-in, Keychain, iCloud, and Dock testing. Regular Debug and Release builds retain sandboxing and hardened runtime. Release also retains library validation and omits debugger access. The existing Inject integration remains Debug-only.
+The wrapper gives the reloadable app sample data and a separate ad hoc identity. Swapify disables App Sandbox and hardened runtime only for its Debug process. Keep the private `.swapify/` directory local. Use `./script/build_and_run.sh --verify` for live sign-in, Keychain, iCloud, and Dock testing. Regular Debug and Release builds retain sandboxing, hardened runtime, and library validation. Release also omits debugger access.
 
 ## Packaging the tunnel connector
 
@@ -129,7 +125,7 @@ SwiftFormat checks whitespace without rewriting files; SwiftLint checks a focuse
 
 Table preferences use iCloud key-value storage when the signed app has the corresponding entitlement. Provision this capability for the development App ID and keep signing overrides outside the repository. Only the build-variable form of the store identifier belongs in source control. Ad hoc builds restore preferences locally. OAuth tokens remain in the non-synchronizing Keychain on provisioned builds.
 
-Both configurations use App Sandbox, incoming/outgoing networking, and read/write access to user-selected files. App-scoped bookmarks let Macflare reopen selected tunnel folders. The bundled helper retains only the sandbox and inheritance entitlements. The existing CloudKit/iCloud and development push entitlements remain in place. The iCloud container identifier list is empty, and SwiftData retains its default CloudKit selection. These declarations do not establish working sync or push registration. Debug alone disables library validation for injected code. Release retains library validation. Preserve the existing capability settings unless the maintainer requests a change.
+Both configurations use App Sandbox, incoming/outgoing networking, and read/write access to user-selected files. App-scoped bookmarks let Macflare reopen selected tunnel folders. The bundled helper retains only the sandbox and inheritance entitlements. The existing CloudKit/iCloud and development push entitlements remain in place. The iCloud container identifier list is empty, and SwiftData retains its default CloudKit selection. These declarations do not establish working sync or push registration. Preserve the existing capability settings unless the maintainer requests a change.
 
 ## Project structure and conventions
 
@@ -244,11 +240,8 @@ protection and required CI are additional layers, not substitutes.
   with signing and compiler caches disabled. Compilation/extraction failures are
   failures, not clean security results. The security-extended suite reports findings;
   branch protection blocks high/critical security findings and error-level results.
-- **Dependencies:** Dependabot updates Actions weekly. This is an Xcode-managed SPM
-  project without a `Package.swift`, so do not add an inapplicable Swift Dependabot
-  entry. Review Inject releases monthly, update the Xcode requirement and tracked
-  lockfile together, and run Debug tests and the universal Release build. Review
-  scanner/compiler compatibility at the same time.
+- Dependabot checks GitHub Actions weekly. When updating [Swapify](script/install_swapify.sh),
+  verify the pinned commit and test a view edit and its reversal in the same fixture process.
 
 Run the checks locally:
 

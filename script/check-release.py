@@ -15,11 +15,10 @@ def verify(app):
     executable = contents / "MacOS" / "macflare"
     if not executable.is_file() or not executable.stat().st_size:
         raise SystemExit("Missing application executable.")
-    # Inject exports no-op public types in Release. Its executable loader uses these Debug-only literals.
-    markers = (b"InjectionClient", b"macOSInjection.bundle", b"Inject: InjectionIII bundle",
-               b"ResourceReplay", b"DiagnosticsCatalog", b"MACFLARE_SWAPIFY")
+    markers = (b"ResourceReplay", b"DiagnosticsCatalog", b"MACFLARE_SWAPIFY", b"SwapifyAgent")
     for member in contents.rglob("*"):
-        if member.name.lower() in ("oauth.local.json", "signing.xcconfig", "identities.local.json", "macosinjection.bundle"):
+        if (member.name.lower() in ("oauth.local.json", "signing.xcconfig", "identities.local.json")
+                or member.match("SwapifyAgent*.dylib")):
             raise SystemExit("Unexpected runtime configuration or development bundle.")
     data = executable.read_bytes()
     if any(marker in data for marker in markers):
