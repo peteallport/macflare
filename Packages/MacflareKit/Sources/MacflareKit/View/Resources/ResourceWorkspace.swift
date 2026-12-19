@@ -406,7 +406,7 @@ struct ResourceWorkspace: View {
             if needsTagAccess, let access {
                 Button("Update Access") {
                     needsTagAccess = false
-                    Task { await access.updateAccess(account: account, tagWrite: true) }
+                    Task { await access.updateAccess(account: account, request: .tags) }
                 }
             }
             Button("OK", role: .cancel) { saveNotice = nil; needsTagAccess = false }

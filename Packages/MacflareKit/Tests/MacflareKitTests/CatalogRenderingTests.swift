@@ -113,6 +113,9 @@ struct DiagnosticsCatalogReferences {
             }
             if full {
                 let configured = CloudflareAuthManager(keychain: nil, configuration: .init(clientID: "sample"))
+                try capture(WelcomeView().environment(configured), name: "welcome-full", width: 780, height: 520, scheme: scheme)
+                configured.signInAccess = CloudflareWriteAccess()
+                try capture(WelcomeView().environment(configured), name: "welcome-read-only", width: 780, height: 520, scheme: scheme)
                 configured.signInAccess = CloudflareWriteAccess(tunnels: true, dns: true)
                 try capture(WelcomeView().environment(configured), name: "welcome-access", width: 780, height: 520, scheme: scheme)
                 let account = try JSONDecoder().decode(CloudflareAccount.self, from: Data(#"{"id":"sample"}"#.utf8))

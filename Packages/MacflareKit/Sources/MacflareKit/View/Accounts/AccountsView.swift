@@ -93,8 +93,8 @@ struct AccountsView: View {
     @ViewBuilder private var accountActions: some View {
         Button("Refresh Accounts") { Task { await auth.loadAccounts() } }
             .disabled(auth.isLoadingAccounts)
-        if let account = auth.accounts.first(where: { $0.id == selected }) ?? auth.accounts.first {
-            Button("Update Access", systemImage: "key") { Task { await auth.updateAccess(account: account.id) } }
+        if auth.needsFullAccess, let account = auth.accounts.first(where: { $0.id == selected }) ?? auth.accounts.first {
+            Button("Request Full Access", systemImage: "key") { Task { await auth.updateAccess(account: account.id, request: .full) } }
                 .disabled(auth.updatingAccess || auth.isLoadingAccounts)
         }
         Button("Sign Out") { Task { await auth.signOut() } }

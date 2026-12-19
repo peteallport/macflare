@@ -32,6 +32,7 @@ struct CloudflareAuthManagerTests {
     private func makeFixture(
         token: AuthToken? = nil,
         responses: [OAuthStubResponse] = [],
+        registeredReads: [String] = [],
         useDefaultStore: Bool = false,
         authorizer: OAuthTestAuthorizer? = nil
     ) -> OAuthFixture {
@@ -50,7 +51,7 @@ struct CloudflareAuthManagerTests {
             revocationEndpoint: URL(string: "https://oauth.example.test/revoke")!,
             apiBaseURL: URL(string: "https://api.example.test/client/v4")!,
             redirectURI: "macflare://oauth-callback",
-            scopes: ["account-settings.read", "offline_access"]
+            scopes: CloudflareOAuthConfig.baseScopes + registeredReads
         )
         let manager = CloudflareAuthManager(
             authorizer: authorizer,
@@ -112,7 +113,8 @@ struct CloudflareAuthManagerTests {
         #expect(query.first { $0.name == "code_challenge" }?.value == PKCE.makeChallenge(for: verifier))
         #expect(query.first { $0.name == "code_challenge_method" }?.value == "S256")
         #expect(query.first { $0.name == "response_type" }?.value == "code")
-        #expect(query.first { $0.name == "scope" }?.value == "account-settings.read offline_access")
+        let scopes = try #require(query.first { $0.name == "scope" }?.value)
+        #expect(scopes == "account-settings.read offline_access argotunnel.read argotunnel.write dns.read dns.write tag.read tag.write zone.read")
         #expect(fixture.authorizer.callbackScheme == "macflare")
         #expect(requests.last?.url?.path == "/client/v4/accounts")
         #expect(requests.last?.value(forHTTPHeaderField: "Authorization") == "Bearer new-access")
@@ -133,13 +135,13 @@ struct CloudflareAuthManagerTests {
 
     @Test func updatingAccessValidatesTheSelectedAccountBeforeReplacingCredentials() async throws {
         let different = OAuthStubResponse.accountsPage(ids: ["other"], resultInfo: #"{"total_count":1}"#)
-        let fixture = makeFixture(token: token(), responses: [.accounts, .refreshed, different, .refreshed, .accounts])
+        let fixture = makeFixture(token: token(), responses: [.accounts, .fullGrant, different, .fullGrant, .accounts])
         await fixture.manager.restore()
-        await fixture.manager.updateAccess(account: "account-one")
+        await fixture.manager.updateAccess(account: "account-one", request: .full)
         #expect(fixture.manager.accessRevision == 0)
         #expect(fixture.manager.accountError?.contains("selected account") == true)
         #expect(fixture.store.token == token())
-        await fixture.manager.updateAccess(account: "account-one")
+        await fixture.manager.updateAccess(account: "account-one", request: .full)
         #expect(fixture.manager.accessRevision == 1)
         #expect(fixture.store.token?.accessToken == "new-access")
         #expect(fixture.manager.state == .signedIn)
@@ -150,7 +152,7 @@ struct CloudflareAuthManagerTests {
         authorizer.callback = .cancelled
         let fixture = makeFixture(token: token(), responses: [.accounts], authorizer: authorizer)
         await fixture.manager.restore()
-        await fixture.manager.updateAccess(account: "account-one")
+        await fixture.manager.updateAccess(account: "account-one", request: .full)
         #expect(fixture.store.token == token())
         #expect(fixture.manager.accounts.count == 2)
         #expect(fixture.manager.state == .signedIn)
@@ -713,17 +715,19 @@ struct CloudflareAuthManagerTests {
         #expect(urls.last?.query?.contains("page=2") == true)
     }
 
-    @Test func initialWriteSelectionSurvivesRefreshAndRestoreWithoutAnotherBrowser() async throws {
+    @Test func defaultFullAccessSurvivesRefreshAndRestoreWithoutAnotherBrowser() async throws {
         let issued = OAuthStubResponse(status: 200, body: #"{"access_token":"initial","refresh_token":"refresh","expires_in":3600}"#)
         let rotated = OAuthStubResponse(status: 200, body: #"{"access_token":"rotated","expires_in":3600}"#)
-        let fixture = makeFixture(responses: [issued, .accounts, rotated])
+        let fixture = makeFixture(responses: [issued, .accounts, rotated], registeredReads: ["dns.read", "d1.read"])
         let selection = CloudflareWriteAccess(tunnels: true, dns: true, tags: true)
-        fixture.manager.signInAccess = selection
+        #expect(fixture.manager.signInAccess == selection)
         await fixture.manager.signIn()
         let url = try #require(fixture.authorizer.authorizationURL)
         let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems
         let sent = try #require(query?.first { $0.name == "scope" }?.value)
-        #expect(Set(sent.split(separator: " ").map(String.init)) == selection.scopes.union(["offline_access", "account-settings.read"]))
+        let expected = selection.scopes.union(["offline_access", "account-settings.read", "d1.read"])
+        #expect(Set(sent.split(separator: " ").map(String.init)) == expected)
+        #expect(sent.split(separator: " ").count == expected.count)
         #expect(try await fixture.manager.validAccessToken(forceRefresh: true) == "rotated")
         _ = try await fixture.manager.tunnelAPI("account-one", requiring: selection.scopes)
         #expect(fixture.authorizer.attempts == 1)
@@ -733,6 +737,115 @@ struct CloudflareAuthManagerTests {
         _ = try await reopened.manager.tunnelAPI("account-one", requiring: selection.scopes)
         #expect(reopened.manager.canWriteTags)
         #expect(reopened.authorizer.attempts == 0)
+    }
+
+    @Test func accountUpgradeCoversAllFeaturesAndSkipsRedundantConsent() async throws {
+        let fixture = makeFixture(token: token(), responses: [.accounts, .fullGrant, .lostConnection, .accounts],
+                                  registeredReads: ["d1.read", "argotunnel.read"])
+        await fixture.manager.restore()
+        #expect(fixture.manager.needsFullAccess)
+        #expect(fixture.authorizer.attempts == 0)
+        await fixture.manager.updateAccess(account: "account-one", request: .full)
+        #expect(!fixture.manager.needsFullAccess)
+        #expect(fixture.manager.canWriteTags)
+        #expect(fixture.manager.grantedScopes?.contains("d1.read") == true)
+        _ = try await fixture.manager.tunnelAPI("account-one", requiring: CloudflareWriteAccess(tunnels: true, dns: true).scopes)
+        await fixture.manager.updateAccess(account: "account-one", request: .full)
+        await fixture.manager.updateAccess(account: "account-one", request: .inventory)
+        await fixture.manager.updateAccess(account: "account-one", request: .tags)
+        await fixture.manager.updateAccess(account: "account-one", request: .tunnels(["argotunnel.write"]))
+        #expect(fixture.manager.accessRevision == 1)
+        #expect(fixture.authorizer.attempts == 1)
+        #expect(await fixture.server.requests.map(\.httpMethod) == ["GET", "POST", "GET", "GET"])
+    }
+
+    @Test func defaultSignInReachesDeleteConfirmationWithoutAnotherBrowser() async throws {
+        let empty = OAuthStubResponse(status: 200, body: #"{"success":true,"result":[]}"#)
+        let fixture = makeFixture(responses: [.fullGrant, .accounts, empty, empty, empty, empty])
+        await fixture.manager.signIn()
+        let account = try #require(fixture.manager.accounts.first)
+        let row = NamedTunnel(id: UUID().uuidString, name: "Demo", status: "inactive")
+        let form = TunnelSheetController(action: .delete(row), account: account, auth: fixture.manager)
+        await form.load()
+        _ = await form.advance(saving: false)
+        #expect(form.preview && !form.committed)
+        #expect(form.missingScopes.isEmpty)
+        #expect(form.confirmation.isEmpty)
+        await form.updateAccess()
+        #expect(fixture.authorizer.attempts == 1)
+        #expect(await fixture.server.requests.dropFirst().allSatisfy { $0.httpMethod == "GET" })
+    }
+
+    @Test func inventoryUpdateKeepsCustomWritesWithoutRequestingAdditionalWrites() async {
+        let fixture = makeFixture(responses: [.fullGrant, .accounts], registeredReads: ["d1.read"])
+        fixture.manager.signInAccess = CloudflareWriteAccess(tags: true)
+        await fixture.manager.signIn()
+        let selection = fixture.manager.grantedScopes
+        #expect(selection == ["account-settings.read", "offline_access", "d1.read", "tag.read", "tag.write"])
+        let restored = makeFixture(token: fixture.store.token, responses: [.accounts, .fullGrant, .accounts],
+                                   registeredReads: ["d1.read", "queues.read"])
+        await restored.manager.restore()
+        await restored.manager.updateAccess(account: "account-one", request: .inventory)
+        #expect(restored.manager.grantedScopes == selection?.union(["queues.read"]))
+        #expect(restored.authorizer.attempts == 1)
+    }
+
+    @Test func explicitRefreshNarrowingTakesPrecedenceOverFullSignIn() async throws {
+        let fixture = makeFixture(responses: [.fullGrant, .accounts, .refreshed])
+        await fixture.manager.signIn()
+        #expect(fixture.manager.canWriteTags)
+        _ = try await fixture.manager.validAccessToken(forceRefresh: true)
+        #expect(!fixture.manager.canWriteTags)
+        #expect(fixture.manager.needsFullAccess)
+        #expect(fixture.manager.effectiveScopes == ["account-settings.read", "offline_access"])
+        #expect(fixture.authorizer.attempts == 1)
+    }
+
+    @Test func lostExchangeDoesNotReplayTheCodeOrReplaceTheSession() async {
+        let fixture = makeFixture(token: token(), responses: [.accounts, .lostConnection])
+        await fixture.manager.restore()
+        await fixture.manager.updateAccess(account: "account-one", request: .full)
+        #expect(fixture.store.token == token())
+        #expect(fixture.manager.accountError != nil)
+        #expect(fixture.authorizer.attempts == 1)
+        #expect(await fixture.server.requests.count == 2)
+    }
+
+    @Test func readOnlySignInAddsOnlyTheRequestedFeatureAndKeepsEarlierGrants() async throws {
+        let fixture = makeFixture(responses: [.fullGrant, .accounts, .fullGrant, .accounts, .fullGrant, .accounts],
+                                  registeredReads: ["d1.read", "argotunnel.read"])
+        fixture.manager.signInAccess = CloudflareWriteAccess()
+        await fixture.manager.signIn()
+        let reads: Set<String> = ["account-settings.read", "offline_access", "argotunnel.read", "d1.read"]
+        #expect(fixture.manager.grantedScopes == reads)
+        await fixture.manager.updateAccess(account: "account-one", request: .tunnels(["argotunnel.write", "tag.write"]))
+        let tunnels = reads.union(["argotunnel.write"])
+        #expect(fixture.manager.grantedScopes == tunnels)
+        await fixture.manager.updateAccess(account: "account-one", request: .tags)
+        #expect(fixture.manager.grantedScopes == tunnels.union(["tag.read", "tag.write"]))
+        #expect(fixture.authorizer.attempts == 3)
+        #expect(fixture.manager.needsFullAccess)
+    }
+
+    @Test func targetedAccessDoesNotRequestDeclinedInventoryReads() async throws {
+        let fixture = makeFixture(responses: [.refreshed, .accounts, .fullGrant, .accounts],
+                                  registeredReads: ["d1.read", "dns.read"])
+        await fixture.manager.signIn()
+        await fixture.manager.updateAccess(account: "account-one", request: .tags)
+        #expect(fixture.manager.grantedScopes == ["account-settings.read", "offline_access", "tag.read", "tag.write"])
+        #expect(fixture.authorizer.attempts == 2)
+    }
+
+    @Test func writesThatAlsoAuthorizeListingDoNotRequireSeparateReadConsent() async throws {
+        let grant = OAuthStubResponse(status: 200, body: #"{"access_token":"new","scope":"account-settings.read argotunnel.write dns.write zone.read","expires_in":3600}"#)
+        let fixture = makeFixture(responses: [grant, .accounts])
+        await fixture.manager.signIn()
+        let required = CloudflareWriteAccess(tunnels: true, dns: true).scopes
+        _ = try await fixture.manager.tunnelAPI("account-one", requiring: required)
+        await fixture.manager.updateAccess(account: "account-one", request: .tunnels(required))
+        #expect(fixture.authorizer.attempts == 1)
+        #expect(fixture.manager.grantedScopes?.contains("dns.read") == false)
+        #expect(!fixture.manager.canWriteTags)
     }
 
     @Test func declinedWriteNeverPromptsAgainOnAnOperation() async throws {
@@ -833,9 +946,9 @@ struct CloudflareAuthManagerTests {
         let grant = OAuthStubResponse(status: 200, body: #"{"access_token":"test-replacement","token_type":"Bearer","scope":"argotunnel.read argotunnel.write account-settings.read","expires_in":3600}"#)
         let fixture = makeFixture(token: token(), responses: [.accounts, grant, .accounts, .refreshed])
         await fixture.manager.restore()
-        await fixture.manager.updateAccess(account: "account-one", tunnelScopes: ["argotunnel.read", "argotunnel.write"])
+        await fixture.manager.updateAccess(account: "account-one", request: .tunnels(["argotunnel.read", "argotunnel.write"]))
         #expect(fixture.manager.grantedScopes?.contains("argotunnel.write") == true)
-        await fixture.manager.updateAccess(account: "account-one", tunnelScopes: ["dns.write"])
+        await fixture.manager.updateAccess(account: "account-one", request: .tunnels(["dns.write"]))
         #expect(fixture.manager.grantedScopes?.contains("argotunnel.write") == true)
         #expect(fixture.manager.grantedScopes?.contains("dns.write") == false)
         #expect(fixture.manager.accessRevision == 1)
@@ -1031,7 +1144,7 @@ struct CloudflareAuthManagerTests {
     @Test func tagSaveRequestsOnlyTagAccessAndPreservesSessionOnDenial() async throws {
         let fixture = makeFixture(token: token(), responses: [.accounts, .refreshed])
         await fixture.manager.restore()
-        await fixture.manager.updateAccess(account: "account-one", tagWrite: true)
+        await fixture.manager.updateAccess(account: "account-one", request: .tags)
         let url = try #require(fixture.authorizer.authorizationURL)
         let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems
         let scopes = query?.first { $0.name == "scope" }?.value
@@ -1047,7 +1160,7 @@ struct CloudflareAuthManagerTests {
         let result = OAuthStubResponse(status: 200, body: #"{"success":true,"result":{"type":"dns_record","id":"record","tags":{"team":"blue","env":"prod"}}}"#)
         let fixture = makeFixture(token: token(), responses: [.accounts, grant, .accounts, listing, result])
         await fixture.manager.restore()
-        await fixture.manager.updateAccess(account: "account-one", tagWrite: true)
+        await fixture.manager.updateAccess(account: "account-one", request: .tags)
         #expect(fixture.manager.canWriteTags)
         let row = Resource(id: .init(type: "dns_record", raw: "record"), name: "demo", zone: "zone", tags: ["env": "dev"])
         let change = TagChange(original: row, tags: ["env": "prod"])
@@ -1218,6 +1331,11 @@ private struct OAuthStubResponse: Sendable {
         let metadata = resultInfo.map { #", "result_info":\#($0)"# } ?? ""
         return OAuthStubResponse(status: 200, body: #"{"success":true,"result":[\#(accounts)]\#(metadata)}"#)
     }
+    static let fullGrant = OAuthStubResponse(
+        status: 200,
+        body: #"{"access_token":"new-access","refresh_token":"new-refresh","expires_in":3600}"#
+    )
+    static let lostConnection = OAuthStubResponse(status: 0, body: "", error: URLError(.networkConnectionLost))
     static let refreshed = OAuthStubResponse(
         status: 200,
         body: #"{"access_token":"new-access","refresh_token":"new-refresh","token_type":"Bearer","scope":"account-settings.read offline_access","expires_in":3600}"#
