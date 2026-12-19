@@ -94,7 +94,9 @@ For interactive UI work on Apple silicon, the default Run action and `./script/b
 
 Save a view to reload it. To relaunch with a watcher already running, use `./script/swapify.sh run`. With the watcher stopped, use `./script/swapify.sh reload Packages/MacflareKit/Sources/MacflareKit/View/Resources/ResourceList.swift` for an explicit reload without snapshots. Rebuild for changes to model classes, startup, dependencies, or signing. Reloading files with class definitions can cause duplicate Objective-C class registrations.
 
-The wrapper gives the reloadable app sample data and a separate ad hoc identity. Swapify disables App Sandbox and hardened runtime only for its Debug process. Keep the private `.swapify/` directory local. Use `./script/build_and_run.sh --verify` for live sign-in, Keychain, iCloud, and Dock testing. Regular Debug and Release builds retain sandboxing, hardened runtime, and library validation. Release also omits debugger access.
+The wrapper gives the reloadable app sample data and a separate ad hoc identity. Swapify disables App Sandbox and hardened runtime only for its Debug process. Keep the private `.swapify/` directory local. Use `./script/build_and_run.sh --verify` for live sign-in, Keychain, iCloud, and Dock testing.
+
+The project enables App Sandbox and hardened runtime for regular Debug and Release builds. Neither configuration requests a library validation exception. Xcode can disable hardened runtime when signing Debug builds ad hoc. Release omits debugger access.
 
 ## Packaging the tunnel connector
 
