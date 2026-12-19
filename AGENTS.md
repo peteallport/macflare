@@ -8,6 +8,8 @@ For UI work on Apple silicon, run `./script/build_and_run.sh`. Keep the fixture-
 
 Use `./script/build_and_run.sh --verify` for the single signed Debug copy in `~/Applications` and `--build-only` for checks. Reuse the signing identity across worktrees and keep overrides outside Git. Supply OAuth settings at runtime.
 
+Before marking UI work complete, identify the preview or signed build and use it to visually compare the changed state with adjacent unaffected states.
+
 ## Development baseline
 
 - Read `CONTRIBUTING.md` for toolchain, build/test commands, signing, and dependency updates.
@@ -37,3 +39,9 @@ Use `./script/build_and_run.sh --verify` for the single signed Debug copy in `~/
 ## License
 
 Created by Peter C. Allport. Licensed under the [MIT License](LICENSE), which permits commercial use, modification, and redistribution. Preserve the copyright and permission notices in all copies or substantial portions of the software.
+
+## Shared Development
+
+Use the project skills in `.agents/skills` for development, MVC(N) feature creation, Cloudflare integration, UI Catalog and replay scenarios, visual regression, localization, and the Architecture Atlas. Keep matching feature names in physical Model, View, Controller, and Previews folders under Packages/MacflareKit/Sources/MacflareKit. Put reusable HTTP transport in Model/Network. See [the Atlas](Docs/Architecture/README.md).
+
+Keep the Community app runnable from this repository alone. Run `bin/macflare architecture` and review generated changes after moving code. Use synthetic data for demonstrations, previews, captures, and tests. Keep the Debug catalog, developer settings, and replay out of Release.

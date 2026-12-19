@@ -1,6 +1,6 @@
 # Contributing to macflare
 
-Macflare is a native macOS prototype with PKCE sign-in, a Resource Workspace, tunnel management, session refresh, and sign-out.
+Macflare Community is a native macOS app with PKCE sign-in, a resource workspace with tag writes and connection maps, tunnel management, and an isolated offline demo.
 
 ## Toolchain and platforms
 
@@ -31,7 +31,7 @@ Clone the repository, then enable staged validation once per clone:
 git config core.hooksPath .githooks
 ```
 
-Open `macflare.xcodeproj`, choose the `macflare` scheme and **My Mac**, or check the build without launching it with `./script/build_and_run.sh --build-only`. This uses ad hoc signing when no development identity is configured.
+Open `macflare.xcodeproj`, choose the `Macflare Community` scheme and **My Mac**, or check the build without launching it with `./script/build_and_run.sh --build-only`. This uses ad hoc signing when no development identity is configured.
 
 ### Development Launcher
 
@@ -48,7 +48,7 @@ Use these commands to run the Debug unit/UI tests and build Release with ad-hoc 
 ```bash
 python3 script/prepare_ad_hoc_entitlements.py Debug "$PWD/build/ad-hoc-Debug.entitlements"
 xcodebuild test \
-  -project macflare.xcodeproj -scheme macflare \
+  -project macflare.xcodeproj -scheme "Macflare Community" \
   -configuration Debug -destination 'platform=macOS' \
   -parallel-testing-enabled NO \
   -disableAutomaticPackageResolution -onlyUsePackageVersionsFromResolvedFile \
@@ -57,14 +57,14 @@ xcodebuild test \
 
 python3 script/prepare_ad_hoc_entitlements.py Release "$PWD/build/ad-hoc-Release.entitlements"
 xcodebuild build \
-  -project macflare.xcodeproj -scheme macflare \
+  -project macflare.xcodeproj -scheme "Macflare Community" \
   -configuration Release -destination 'generic/platform=macOS' \
   -disableAutomaticPackageResolution -onlyUsePackageVersionsFromResolvedFile \
   ARCHS='arm64 x86_64' ONLY_ACTIVE_ARCH=NO \
   MACFLARE_CODE_SIGN_ENTITLEMENTS="$PWD/build/ad-hoc-Release.entitlements" \
   CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=YES CODE_SIGNING_ALLOWED=YES DEVELOPMENT_TEAM=
 
-swiftformat macflare macflareTests macflareUITests --lint --cache ignore
+swiftformat macflare macflareTests macflareUITests Packages/MacflareKit/Sources Packages/MacflareKit/Tests --lint --cache ignore
 swiftlint rules --config .swiftlint.yml > /dev/null
 swiftlint lint --quiet --no-cache
 python3 -B -u script/test-pre-commit.py
@@ -76,11 +76,11 @@ The [CI workflow](.github/workflows/macos.yml) runs staged-validation regression
 
 ## App icon
 
-[`macflare/Default.icon`](macflare/Default.icon) contains the updated **Default** Icon Composer document from the design collection delivered on 23 October 2026. All package contents are copied unchanged from `Icons/Default.icon`. It lives outside the asset catalog in the app's synchronized source folder, so Xcode includes it in the macOS target automatically. Both app configurations set `ASSETCATALOG_COMPILER_APPICON_NAME` to `Default`.
+[Default.icon](macflare/Default.icon) mirrors the unbadged Icon Composer document in the design collection. Both Debug and Release use this standard icon. Keep both right-hand arcs centered at (733, 609) with radii of 189 and 169 in the 1024-unit source. The app appears as **Macflare** in the Dock and menu bar. About and Diagnostics identify the Community Edition.
 
-Preserve the document's appearance and material settings, its seven embedded SVGs, and the rear cloud's straight lower edge. The rear cloud uses matching native glass properties and a separate softer Dark/Mono asset. Every group has a watchOS-only translation of 24 points right and 24 points up; these saved design settings do not add a watchOS target or change the macOS composition. The app and tests remain macOS 14.0+ only.
+Preserve the Default document's material settings, its seven embedded SVGs, and the rear cloud's straight lower edge. The rear cloud uses matching native glass properties and a separate softer Dark/Mono asset. Every group has a watchOS-only translation of 24 points right and 24 points up; these saved design settings do not add a watchOS target or change the macOS composition. The app and tests remain macOS 14.0+ only.
 
-Following [Apple's Icon Composer integration](https://developer.apple.com/documentation/xcode/creating-your-app-icon-using-icon-composer), the asset compiler produces native icon stacks and flattened compatibility images in `Assets.car`, plus `Default.icns`. It also supplies `CFBundleIconName` and `CFBundleIconFile`; do not add competing manual Info.plist entries or an empty `AppIcon` asset set. The generated compatibility images provide the fallback for macOS 14 and 15. Their system-rendered margins, shadows, and materials can differ from an Icon Composer preview export.
+Following [Apple's Icon Composer integration](https://developer.apple.com/documentation/xcode/creating-your-app-icon-using-icon-composer), the asset compiler produces native icon stacks and flattened compatibility images in `Assets.car`, plus `Default.icns` for the Community target. It also supplies `CFBundleIconName` and `CFBundleIconFile`; do not add competing manual Info.plist entries or an empty `AppIcon` asset set. The generated compatibility images provide the fallback for macOS 14 and 15. Their system-rendered margins, shadows, and materials can differ from an Icon Composer preview export.
 
 Use Xcode 27 to build the approved Icon Composer 2 refractivity/specular settings. Supporting design exports are reference previews, not a second runtime icon source. When updating the icon, review the native document and generated fallback, build Debug and Release, and verify the running app's About panel and Dock icon. Inspect the built bundle's icon keys, `.icns`, and `Assets.car` renditions as well. A build on current macOS verifies packaging but does not establish runtime coverage on macOS 14 or 15.
 
@@ -96,7 +96,7 @@ For interactive UI work on Apple silicon, the default Run action and `./script/b
 ./script/build_and_run.sh
 ```
 
-Save a view to reload it. To relaunch with a watcher already running, use `./script/swapify.sh run`. With the watcher stopped, use `./script/swapify.sh reload macflare/View/ResourceList.swift` for an explicit reload without snapshots. Rebuild for changes to model classes, startup, dependencies, or signing. Reloading files with class definitions can cause duplicate Objective-C class registrations.
+Save a view to reload it. To relaunch with a watcher already running, use `./script/swapify.sh run`. With the watcher stopped, use `./script/swapify.sh reload Packages/MacflareKit/Sources/MacflareKit/View/Resources/ResourceList.swift` for an explicit reload without snapshots. Rebuild for changes to model classes, startup, dependencies, or signing. Reloading files with class definitions can cause duplicate Objective-C class registrations.
 
 The reloadable app uses sample data and a separate ad hoc identity. Swapify disables App Sandbox and hardened runtime only for its Debug process. Keep the private `.swapify/` directory local. Use the wrapper so Xcode receives the fixture settings and locked packages. Use `./script/build_and_run.sh --verify` for live sign-in, Keychain, iCloud, and Dock testing. Regular Debug and Release builds retain sandboxing and hardened runtime. Release also retains library validation and omits debugger access. The existing Inject integration remains Debug-only.
 
@@ -117,9 +117,13 @@ Use a fresh derived-data directory when switching to a build without a helper. P
 
 The checked-in project has generic bundle identifiers and empty developer team/signing identity settings. Normal Xcode builds retain the original entitlements and require an appropriate Apple development identity, team, and provisioning configuration for cloud/push capabilities. The commands above and CI explicitly override the app-only `MACFLARE_CODE_SIGN_ENTITLEMENTS` setting with a generated ad-hoc copy; test targets keep their own signing settings. The generator never changes the checked-in entitlement files. This repository does not include a distribution or notarization workflow.
 
-Keep personal Xcode signing changes out of commits. Prefer command-line build setting overrides for local signing. If Xcode edits `project.pbxproj`, use selective staging to commit the intended shared changes while leaving the existing personal signing edits in the working tree. Avoid restoring the whole project file or staging it wholesale to address a hook failure.
+The [JSON project configuration](https://developer.apple.com/documentation/xcode/updating-your-xcode-project-configuration-file-format) in `macflare.xcodeproj/project.xcproj` is the sole source of project settings. Open the same `.xcodeproj` in Xcode 27 or later. Keep Xcode’s trailing commas and review conditional keys such as `[config=Debug]`. Keep a generic bundle identifier on each target.
 
-The [pre-commit hook](.githooks/pre-commit) requires macOS `plutil`, Python 3, and the Swift tools above when staged Swift files need checking. It validates **staged contents only**, including staged formatter/linter configuration, so personal working edits do not affect the result. A staged change to a root or nested `.swiftformat` or `.swiftlint.yml` causes the hook to check all Swift sources in the index, even when no Swift file changed. It rejects signing artifacts and nonempty developer team, provisioning profile, or signing identity settings, including conditional build settings. It also checks project syntax, rejects bundle identifiers other than `com.example.macflare`, `com.example.macflareTests`, and `com.example.macflareUITests` (including conditional settings and variable references), and requires distinct identifiers across targets. Every target configuration must define its generic bundle identifier inline; inheriting it from an `.xcconfig` or project default is rejected. Keep contributor bundle IDs in unstaged local edits or command-line build overrides; selectively stage only the generic repository IDs. These checks never replace your local or staged values.
+Periphery 3.8 and CodeQL’s Xcode 26 toolchain need the older project format. `script/analysis-project.sh` converts a temporary copy of the **Git index** with Xcode 27. Stage the changes you intend to check first. The CodeQL copy restores the previous object version and explicit build phase defaults. Its converter verifies that every other field is unchanged. Only the generated project file crosses between CodeQL jobs. The analysis copy expires after one day. Normal builds and tests use the JSON project directly.
+
+Keep personal Xcode signing changes out of commits. Prefer command-line build setting overrides for local signing. If Xcode edits `project.xcproj`, use selective staging to commit the intended shared changes while leaving the existing personal signing edits in the working tree. Avoid restoring the whole project file or staging it wholesale to address a hook failure.
+
+The [pre-commit hook](.githooks/pre-commit) requires Python 3, Gitleaks, and the Swift tools above when staged Swift files need checking. It validates **staged contents only**, including staged formatter/linter configuration, so personal working edits do not affect the result. A staged change to a root or nested `.swiftformat` or `.swiftlint.yml` causes the hook to check all Swift sources in the index, even when no Swift file changed. It rejects signing artifacts and nonempty developer team, provisioning profile, or signing identity settings, including conditional build settings. It also checks project syntax, rejects bundle identifiers other than `com.example.macflare`, `com.example.macflareTests`, and `com.example.macflareUITests` (including conditional settings and variable references), and requires distinct identifiers across targets. Every target configuration must define its generic bundle identifier inline; inheriting it from an `.xcconfig` or project default is rejected. Keep contributor bundle IDs in unstaged local edits or command-line build overrides; selectively stage only the generic repository IDs. These checks never replace your local or staged values.
 
 SwiftFormat checks whitespace without rewriting files; SwiftLint checks a focused set of code issues. Formatting differences and lint errors block the commit; lint warnings remain visible without blocking. The hook never rewrites the working tree, updates the index, or changes bundle identifiers. A rejection leaves both staged and unstaged changes intact so you can correct the staged configuration deliberately. Run `python3 -B -u script/test-pre-commit.py` after changing the hook.
 
@@ -132,16 +136,25 @@ Both configurations retain the original App Sandbox, incoming/outgoing networkin
 Repository instructions for coding agents live in [AGENTS.md](AGENTS.md).
 
 ```text
-macflare/
-├── Model/             # SwiftData model
-├── View/              # SwiftUI views and AppKit bridge
-├── Assets.xcassets/   # App assets
-├── Default.icon/      # Approved native app icon and embedded SVGs
-└── macflareApp.swift  # App entry and persistence container
-macflareTests/         # Swift Testing unit tests
-macflareUITests/       # XCTest UI tests
-script/               # Build/run and hook checks
+macflare/                                # Community entry point, artwork, and entitlements
+Packages/MacflareKit/Sources/MacflareKit/
+├── Model/                               # Domain types, feature clients, and shared Network transport
+├── Controller/                          # Feature workflows and observable state
+├── View/                                # SwiftUI views and AppKit bridges
+├── Previews/                            # Synthetic examples and named previews
+├── Resources/                           # Shared string catalog
+└── Shared/                              # Host integration and Community scene
+Packages/MacflareKit/Tests/               # Package tests and offline render checks
+macflareTests/                            # App-hosted tests, including packaged helper checks
+macflareUITests/                          # XCTest UI tests
+script/                                   # Build, analysis, and validation tools
 ```
+
+Keep each feature's name consistent across Model, Controller, View, and Previews. After moving files, run `bin/macflare architecture` and review the [Architecture Atlas](Docs/Architecture/README.md). The generated tables stay local.
+
+In the Debug UI Catalog, compare **Resource Map**, **Tunnels**, and **Tunnel Map** in both appearances. **Replay Scenarios** includes **Inspect a Resource Map** and **Browse Tunnels**. Rewind to the unselected table, choose a different tunnel, and check the resulting branch. These examples use synthetic data and never start a connector.
+
+`bin/macflare test full` renders maps offscreen using the opaque fallback. The `-opaque` filenames distinguish these references from native Liquid Glass, which needs a window. Check the glass and its borders in the running fixture.
 
 - Use Swift Testing for new unit tests and XCTest for UI tests.
 - Keep UI state on `@MainActor`; use actors for shared mutable state and `Sendable` for values crossing isolation boundaries. Do not disable concurrency checking to silence diagnostics.
@@ -212,7 +225,7 @@ protection and required CI are additional layers, not substitutes.
   Never commit real API responses, account exports, session tokens, private keys,
   provisioning files, screenshots containing private data, or local configuration.
   Images and arbitrary private prose still need human review.
-- **Unused Swift:** Periphery 3.8.0 runs strictly against the `macflare` scheme,
+- **Unused Swift:** Periphery 3.8.0 runs strictly against the `Macflare Community` scheme,
   including tests. Remove verified dead code; retain genuine framework entry points
   only with a narrow documented annotation. Do not add a blanket findings baseline.
 - **Workflow safety:** actionlint 1.7.12 and zizmor 1.31.1 validate Actions. Actions
@@ -244,7 +257,7 @@ python3 script/check-public-content.py --history
 python3 -B -u script/test-public-content.py
 .githooks/pre-commit --all
 python3 -B -u script/test-pre-commit.py
-periphery scan --config .periphery.yml --clean-build -- CODE_SIGNING_ALLOWED=NO -disableAutomaticPackageResolution -onlyUsePackageVersionsFromResolvedFile
+script/analysis-project.sh periphery
 actionlint
 zizmor --offline --no-progress .github/workflows
 ```
@@ -260,3 +273,13 @@ branches other than the checked-out branch. `--all-history` is an explicit audit
 all local refs, including retired development branches; those old refs may retain
 historical local configuration. Clean promotion preserves final code changes without
 importing that ancestry into main. It does not erase old GitHub PRs, forks, or caches.
+
+## Coverage Suites
+
+`bin/macflare test critical` runs package and app-hosted unit tests. `bin/macflare test full` adds offscreen comparisons, timings, catalog validation, and hook fixtures. Hosted CI additionally runs the UI suite, Periphery, and a universal Release build. The full jobs run nightly and on manual dispatch. Inspect synthetic captures in the workflow artifact. Logs and signing configuration stay off the artifact.
+
+Keep accepted sidebar PNGs under `VisualReferences/` only after inspecting the same macOS major version and repeating the render. New images stay advisory until accepted. Check that a real search, selection, or save changes the replay checkpoint expected by its tests. The Debug catalog and replay are excluded from Release.
+
+Run `python3 -B script/performance.py build/VisualReports` on the measuring host. The report identifies the processor and OS family. Once repeated samples under comparable load justify a limit, add a profile to `Config/Performance.json` keyed by the report profile, resource count, and measured operation in milliseconds. Review the change before enabling `--enforce`. A missing profile cannot pass enforcement.
+
+The critical hosted job also renders Welcome and both inspector selection states offscreen. Full runs cover additional widths and appearances. Set `MACFLARE_REQUIRE_BASELINES=1` only after approving the matching reference set for that runtime. A mismatched reference produces a difference image. Store reports separately from baseline images. Do not treat a comparison against a newly generated image as a reviewed baseline.

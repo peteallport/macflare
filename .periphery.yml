@@ -1,7 +1,9 @@
 # Created by Peter C. Allport
 project: macflare.xcodeproj
 schemes:
-  - macflare
+  - Macflare Community
 strict: true
 retain_swift_ui_previews: true
 relative_results: true
+# Consumer apps outside this checkout use the package API.
+retain_public: true

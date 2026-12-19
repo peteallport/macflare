@@ -7,7 +7,7 @@
 
 import SwiftUI
 import Testing
-@testable import macflare
+@testable import MacflareKit
 
 @MainActor
 struct WorkspaceLayoutTests {
@@ -39,10 +39,9 @@ struct WorkspaceLayoutTests {
 
     #if DEBUG
     @Test func sidebarSwitchesBetweenResourceMapAndUnselectedTunnels() async throws {
-        let auth = CloudflareAuthManager()
         let defaults = try #require(UserDefaults(suiteName: UUID().uuidString))
         func content(_ section: Workspace) -> some View {
-            ResourceFixture(section: .constant(section)).environment(auth).defaultAppStorage(defaults)
+            ResourceFixture(section: .constant(section)).modifier(ResourceHeader(section: section)).defaultAppStorage(defaults)
         }
         let host = NSHostingController(rootView: content(.resources))
         let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 1100, height: 700),
@@ -100,6 +99,7 @@ struct WorkspaceLayoutTests {
         let host = NSHostingController(rootView: WorkspaceTransition(content: workspace, toolbarID: "selection-" + account))
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1250, height: 680),
                               styleMask: [.titled, .resizable, .closable], backing: .buffered, defer: false)
+        window.toolbar = NSToolbar(identifier: UUID().uuidString)
         window.contentViewController = host
         defer { window.orderOut(nil) }
         func descendants(_ view: NSView) -> [NSView] {

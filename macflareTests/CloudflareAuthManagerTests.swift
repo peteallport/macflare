@@ -8,7 +8,7 @@
 import Foundation
 import os
 import Testing
-@testable import macflare
+@testable import MacflareKit
 
 /// This suite exercises actual URLSession request building and response handling
 /// offline. Serialization isolates the URLProtocol registration; the credential

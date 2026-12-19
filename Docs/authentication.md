@@ -14,7 +14,7 @@ Ad hoc builds and builds without a matching application identifier keep tokens i
 
 ## Resource Read Scopes
 
-Set `CLOUDFLARE_RESOURCE_SCOPES` in the same launch environment to request a space-separated list of read scopes approved for your registration. The [allowlist](../macflare/Services/OAuth/CloudflareOAuthConfig.swift) includes the following core examples. Confirm each identifier in your own client before including it. The catalog can show partial coverage when the required read is unavailable.
+Set `CLOUDFLARE_RESOURCE_SCOPES` in the same launch environment to request a space-separated list of read scopes approved for your registration. The [allowlist](../Packages/MacflareKit/Sources/MacflareKit/Model/Authentication/CloudflareOAuthConfig.swift) includes the following core examples. Confirm each identifier in your own client before including it. The catalog can show partial coverage when the required read is unavailable.
 
 | Scope | Coverage |
 | --- | --- |
@@ -26,7 +26,7 @@ Set `CLOUDFLARE_RESOURCE_SCOPES` in the same launch environment to request a spa
 | `access-app.read` | Access applications |
 | `access-service-token.read` | Access service token metadata |
 
-Use [Cloudflare’s OAuth scope catalog](https://developers.cloudflare.com/fundamentals/oauth/create-an-oauth-client/) to check the identifiers in the [inventory read list](../macflare/Services/API/InventoryPermissions.swift). Include only reads approved for your client. After updating the runtime file, reopen Macflare and choose **Update Access** in the account menu. Inventory Coverage also offers it when a requested read permission is missing. The existing session stays in place if consent is cancelled. A successful update starts a new scan. Scope suggestions are examples, as the API may also accept other grants. Roles, zone restrictions, plan availability, and endpoints without read-only OAuth access can still limit results.
+Use [Cloudflare’s OAuth scope catalog](https://developers.cloudflare.com/fundamentals/oauth/create-an-oauth-client/) to check the identifiers in the [inventory read list](../Packages/MacflareKit/Sources/MacflareKit/Model/Resources/Network/InventoryPermissions.swift). Include only reads approved for your client. After updating the runtime file, reopen Macflare and choose **Update Access** in the account menu. Inventory Coverage also offers it when a requested read permission is missing. The existing session stays in place if consent is cancelled. A successful update starts a new scan. Scope suggestions are examples, as the API may also accept other grants. Roles, zone restrictions, plan availability, and endpoints without read-only OAuth access can still limit results.
 
 ## Verification
 
@@ -36,8 +36,7 @@ Use the [offline fixture](../CONTRIBUTING.md) to inspect the workspace without a
 
 Enable the optional **Tag Write** permission on the registered client. Keep `readScopes` read-only. When you save tags in Live mode, Macflare requests `tag.read` and `tag.write` alongside the configured reads if write access is missing. Cancelling leaves the existing session and preview intact. Subsequent access updates retain granted tag access. Cloudflare can still deny individual writes based on account or zone permissions.
 
-
-## Tunnel access
+## Tunnel Access
 
 The Tunnels workspace works without a Macflare session for local actions. Register `argotunnel.read` for account discovery. Enable `argotunnel.write` as an optional scope for named tunnel changes, private routes, and [retrieving a connector token](https://developers.cloudflare.com/api/tunnels/token/methods/get/). Public hostname previews use `zone.read` and `dns.read` when DNS is included. Saving DNS changes additionally requires `dns.write`. Keep write grants out of the registration file’s `readScopes` array. Macflare requests these grants when needed and keeps the prior session if authorization fails.
 

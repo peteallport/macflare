@@ -15,46 +15,26 @@ import tempfile
 
 REPOSITORY = Path(__file__).resolve().parents[1]
 HOOK = REPOSITORY / '.githooks/pre-commit'
-PROJECT = 'macflare.xcodeproj/project.pbxproj'
+PROJECT = 'macflare.xcodeproj/project.xcproj'
 GIT = shutil.which('git')
 FORMAT_CONFIG = '--swift-version 6.0\n--language-mode 6\n--rules spaceAroundOperators\n'
 LINT_CONFIG = 'only_rules:\n  - trailing_whitespace\ntrailing_whitespace: warning\n'
 
 
-def object_id(number):
-    return f'{number:024X}'
-
-
 def project_data():
-    objects = {object_id(1): {'isa': 'PBXProject'}}
-    for number, name in enumerate(('macflare', 'macflareTests', 'macflareUITests'), 2):
-        objects[object_id(number)] = {
-            'isa': 'PBXNativeTarget', 'name': name,
-            'buildConfigurationList': object_id(number + 10),
-        }
-        objects[object_id(number + 10)] = {
-            'isa': 'XCConfigurationList', 'buildConfigurations': [object_id(number + 20)],
-        }
-        objects[object_id(number + 20)] = {
-            'isa': 'XCBuildConfiguration', 'name': 'Debug', 'buildSettings': {
+    return {
+        'configurations': ['Debug', 'Release'],
+        'targets': [
+            {'name': name, 'build-settings': {
                 'PRODUCT_BUNDLE_IDENTIFIER': 'com.example.' + name,
                 'DEVELOPMENT_TEAM': '', 'CODE_SIGN_IDENTITY': '',
                 'PROVISIONING_PROFILE_SPECIFIER': '',
-            },
-        }
-    return {'objects': objects, 'rootObject': object_id(1)}
+            }} for name in ('macflare', 'macflareTests', 'macflareUITests')
+        ],
+    }
 
 
-def openstep(value):
-    if isinstance(value, dict):
-        return '{\n' + ''.join(f'{json.dumps(key)} = {openstep(item)};\n'
-                              for key, item in value.items()) + '}'
-    if isinstance(value, list):
-        return '(' + ','.join(openstep(item) for item in value) + ')'
-    return json.dumps(value)
-
-
-VALID_PROJECT = openstep(project_data()) + '\n'
+VALID_PROJECT = json.dumps(project_data()) + '\n'
 
 
 def working_files(root):
@@ -145,58 +125,62 @@ def project_cases():
                 'PROVISIONING_PROFILE_SPECIFIER', 'CODE_SIGN_IDENTITY'):
         for suffix in ('', '[sdk=macosx*]', '[sdk=macosx*][arch=arm64]'):
             data = project_data()
-            data['objects'][object_id(22)]['buildSettings'][key + suffix] = 'LOCAL_VALUE'
-            cases.append((key + suffix, openstep(data), 'nonempty ' + key + suffix))
+            data['targets'][0]['build-settings'][key + suffix] = 'LOCAL_VALUE'
+            cases.append((key + suffix, json.dumps(data), 'nonempty ' + key))
     data = project_data()
     for key in ('DEVELOPMENT_TEAM', 'PROVISIONING_PROFILE',
                 'PROVISIONING_PROFILE_SPECIFIER', 'CODE_SIGN_IDENTITY'):
-        data['objects'][object_id(22)]['buildSettings'][key + '[sdk=macosx*]'] = ''
-    cases.append(('empty conditional settings', openstep(data), None))
+        data['targets'][0]['build-settings'][key + '[sdk=macosx*]'] = ''
+    cases.append(('empty conditional settings', json.dumps(data), None))
     data = project_data()
-    data['objects'][object_id(22)]['buildSettings']['OTHER_DEVELOPMENT_TEAM'] = 'not a signing key'
-    data['objects'][object_id(1)]['shellScript'] = 'DEVELOPMENT_TEAM = PRIVATE;'
-    cases.append(('unrelated keys and quoted script text', openstep(data), None))
-    cases.append(('signing text in comments', VALID_PROJECT +
-                  '\n/* DEVELOPMENT_TEAM = PRIVATE; */\n// CODE_SIGN_IDENTITY = PRIVATE;\n', None))
+    data['targets'][0]['build-settings']['OTHER_DEVELOPMENT_TEAM'] = 'not a signing key'
+    data['shellScript'] = 'DEVELOPMENT_TEAM = PRIVATE;'
+    cases.append(('unrelated keys and quoted script text', json.dumps(data), None))
     data = project_data()
-    data['objects'][object_id(23)]['buildSettings']['PRODUCT_BUNDLE_IDENTIFIER'] = 'com.example.macflare'
-    cases.append(('colliding app and test IDs', openstep(data), 'shares a bundle identifier'))
+    data['targets'][0]['build-settings']['CLOUDFLARE_CLIENT_ID[config=Release]'] = 'sample'
+    cases.append(('registration override', json.dumps(data), 'private registration setting'))
+    cases.append(('canonical trailing comma', VALID_PROJECT.rstrip()[:-1] + ',}', None))
+    cases.append(('duplicate signing key', VALID_PROJECT.replace('"DEVELOPMENT_TEAM": ""',
+                  '"DEVELOPMENT_TEAM": "PRIVATE", "DEVELOPMENT_TEAM": ""'), 'invalid project JSON'))
+    cases.append(('malformed settings', '{"targets":[{"build-settings":1}]}', 'invalid build settings'))
     data = project_data()
-    data['objects'][object_id(24)]['buildSettings']['PRODUCT_BUNDLE_IDENTIFIER[sdk=macosx*]'] = 'com.example.macflare'
-    cases.append(('conditional ID collision', openstep(data), 'shares a bundle identifier'))
+    data['build-settings'] = {'DEVELOPMENT_TEAM[config=Release]': 'LOCAL_VALUE'}
+    cases.append(('project-level team', json.dumps(data), 'nonempty DEVELOPMENT_TEAM'))
+    data = project_data()
+    data['targets'][1]['build-settings']['PRODUCT_BUNDLE_IDENTIFIER'] = 'com.example.macflare'
+    cases.append(('colliding app and test IDs', json.dumps(data), 'shares a bundle identifier'))
+    data = project_data()
+    data['targets'][2]['build-settings']['PRODUCT_BUNDLE_IDENTIFIER[sdk=macosx*]'] = 'com.example.macflare'
+    cases.append(('conditional ID collision', json.dumps(data), 'shares a bundle identifier'))
     for value in ('org.contributor.macflare', 'com.example.personal',
                   '$(LOCAL_BUNDLE_ID)', '', ['com.example.macflare']):
         for suffix in ('', '[sdk=macosx*]', '[sdk=macosx*][arch=arm64]'):
             data = project_data()
-            data['objects'][object_id(22)]['buildSettings']['PRODUCT_BUNDLE_IDENTIFIER' + suffix] = value
+            data['targets'][0]['build-settings']['PRODUCT_BUNDLE_IDENTIFIER' + suffix] = value
             cases.append(('non-public bundle ID ' + repr(value) + suffix,
-                          openstep(data), 'non-public bundle identifier'))
+                          json.dumps(data), 'non-public bundle identifier'))
     data = project_data()
-    data['objects'][object_id(1)]['buildSettings'] = {'PRODUCT_BUNDLE_IDENTIFIER': 'org.contributor.base'}
-    cases.append(('project-level personal bundle ID', openstep(data), 'non-public bundle identifier'))
-    for config_id in (22, 23, 24):
+    data['build-settings'] = {'PRODUCT_BUNDLE_IDENTIFIER': 'org.contributor.base'}
+    cases.append(('project-level personal bundle ID', json.dumps(data), 'non-public bundle identifier'))
+    for config_id in range(3):
         for conditional_only in (False, True):
             data = project_data()
-            config = data['objects'][object_id(config_id)]
-            value = config['buildSettings'].pop('PRODUCT_BUNDLE_IDENTIFIER')
-            config['baseConfigurationReference'] = object_id(50)
-            data['objects'][object_id(50)] = {
-                'isa': 'PBXFileReference', 'path': 'Contributor.xcconfig',
-                'sourceTree': '<group>', 'lastKnownFileType': 'text.xcconfig',
-            }
+            config = data['targets'][config_id]
+            value = config['build-settings'].pop('PRODUCT_BUNDLE_IDENTIFIER')
+            config['base-configuration'] = 'Contributor.xcconfig'
             if conditional_only:
-                config['buildSettings']['PRODUCT_BUNDLE_IDENTIFIER[sdk=macosx*]'] = value
+                config['build-settings']['PRODUCT_BUNDLE_IDENTIFIER[sdk=macosx*]'] = value
             with fixture() as test:
                 # Reach the project validation without triggering the earlier literal identity rule.
                 test.stage('Contributor.xcconfig', 'PRODUCT_BUNDLE_IDENTIFIER = $(LOCAL_BUNDLE_ID)\n')
-                test.stage(PROJECT, openstep(data))
+                test.stage(PROJECT, json.dumps(data))
                 test.write(PROJECT, VALID_PROJECT)
                 test.check_hook('must define a public bundle identifier inline', failure=True)
             print(f'PASS xcconfig fallback rejected for target {config_id}, conditional-only={conditional_only}')
     data = project_data()
-    data.pop('rootObject')
-    cases.append(('missing root object', openstep(data), 'missing a valid rootObject'))
-    cases.append(('invalid plist', '{ broken =', 'plist syntax validation'))
+    data.pop('targets')
+    cases.append(('missing targets', json.dumps(data), 'missing project targets'))
+    cases.append(('invalid JSON', '{ broken =', 'invalid project JSON'))
     cases.append(('real Macflare project', (REPOSITORY / PROJECT).read_text(), None))
     for name, content, error in cases:
         with fixture() as test:
@@ -248,8 +232,8 @@ def index_cases():
         shutil.copyfile(test.root / '.git/index', alternate)
         primary_index = (test.root / '.git/index').read_bytes()
         test.env['GIT_INDEX_FILE'] = str(alternate)
-        test.stage(PROJECT, VALID_PROJECT.replace('"DEVELOPMENT_TEAM" = ""',
-                                                '"DEVELOPMENT_TEAM" = "PRIVATE"'))
+        test.stage(PROJECT, VALID_PROJECT.replace('"DEVELOPMENT_TEAM": ""',
+                                                '"DEVELOPMENT_TEAM": "PRIVATE"'))
         test.write(PROJECT, VALID_PROJECT)
         test.check_hook('nonempty DEVELOPMENT_TEAM', failure=True)
         assert (test.root / '.git/index').read_bytes() == primary_index
@@ -259,20 +243,17 @@ def index_cases():
         test.stage('README.md', 'documentation only')
         test.check_hook('No staged project changes')
     print('PASS unstaged project changes ignored')
-    for tool in ('plutil', 'python3'):
-        with fixture() as test:
-            test.stage(PROJECT, VALID_PROJECT + '\n')
-            for required in ('bash', 'git', 'mktemp', 'rm', 'plutil', 'python3', 'gitleaks'):
-                if required != tool:
-                    (test.tools / required).symlink_to(shutil.which(required))
-            test.env['PATH'] = str(test.tools)
-            test.check_hook(f'required tool {tool} is unavailable', failure=True)
-        print('PASS missing ' + tool + ' blocks commit without mutation')
+    with fixture() as test:
+        test.stage('macflare.xcodeproj/project.pbxproj', 'legacy')
+        test.check_hook('unexpected legacy project', failure=True)
+    print('PASS ambiguous legacy file rejected')
     with fixture() as test:
         test.stage(PROJECT, VALID_PROJECT + '\n')
-        test.fake_tool('plutil', 'echo "simulated parser failure" >&2\nexit 71\n')
-        test.check_hook('plist syntax validation', failure=True)
-    print('PASS parser failure blocks commit and cleans snapshot')
+        for tool in ('bash', 'git', 'mktemp', 'rm', 'gitleaks'):
+            (test.tools / tool).symlink_to(shutil.which(tool))
+        test.env['PATH'] = str(test.tools)
+        test.check_hook('required tool python3 is unavailable', failure=True)
+    print('PASS missing Python blocks commit without mutation')
     with fixture() as test:
         test.stage(PROJECT, VALID_PROJECT + '\n')
         test.fake_tool('git', 'if [ "$1" = show ]; then echo "simulated index read failure" >&2; exit 72; fi\n'
@@ -547,10 +528,10 @@ def actual_commits(linked=False):
         test.stage('Example.swift', 'let value = 1\n')
         test.write('Example.swift', 'let value=2\n')
         test.write('Untracked.swift', 'let unfinished=3\n')
-        staged = VALID_PROJECT + '// staged project edit\n'
+        staged = VALID_PROJECT + '\n'
         test.stage(PROJECT, staged)
-        test.write(PROJECT, staged.replace('"DEVELOPMENT_TEAM" = ""',
-                                          '"DEVELOPMENT_TEAM" = "PERSONAL"').replace(
+        test.write(PROJECT, staged.replace('"DEVELOPMENT_TEAM": ""',
+                                          '"DEVELOPMENT_TEAM": "PERSONAL"').replace(
                                               'com.example.macflare', 'org.contributor.macflare'))
         test.write('README.md', 'unstaged unrelated changes')
         test.write('untracked.p12', 'local only')
@@ -561,8 +542,8 @@ def actual_commits(linked=False):
         assert test.git('show', 'HEAD:README.md').stdout == b'Baseline\n'
         assert test.git('show', 'HEAD:Example.swift').stdout == b'let value = 1\n'
         assert working_files(test.root) == before
-        test.stage(PROJECT, staged.replace('"DEVELOPMENT_TEAM" = ""',
-                                          '"DEVELOPMENT_TEAM" = "PERSONAL"'))
+        test.stage(PROJECT, staged.replace('"DEVELOPMENT_TEAM": ""',
+                                          '"DEVELOPMENT_TEAM": "PERSONAL"'))
         test.write(PROJECT, VALID_PROJECT)
         before = working_files(test.root)
         head = test.git('rev-parse', 'HEAD').stdout
@@ -576,7 +557,7 @@ def actual_commits(linked=False):
 
 
 if __name__ == '__main__':
-    for required in ('git', 'plutil', 'python3', 'swiftformat', 'swiftlint'):
+    for required in ('git', 'python3', 'swiftformat', 'swiftlint'):
         if shutil.which(required) is None:
             raise SystemExit('Required test tool unavailable: ' + required)
     project_cases()
