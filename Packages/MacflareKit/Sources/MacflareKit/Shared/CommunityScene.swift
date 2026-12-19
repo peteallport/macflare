@@ -5,6 +5,7 @@
 //  Created by Peter C. Allport on 6/24/25.
 //
 
+import AppKit
 import SwiftUI
 
 @MainActor
@@ -23,6 +24,21 @@ public struct CommunityScene: Scene {
     @State private var settings = DebugSettings()
     #endif
 
+    nonisolated static var editionName: String {
+        String(localized: "Community Edition", bundle: .module)
+    }
+
+    private func showAboutPanel() {
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.alignment = .center
+        let edition = NSAttributedString(string: Self.editionName, attributes: [
+            .font: NSFont.systemFont(ofSize: NSFont.systemFontSize, weight: .medium),
+            .foregroundColor: NSColor.labelColor,
+            .paragraphStyle: paragraph,
+        ])
+        NSApp.orderFrontStandardAboutPanel(options: [.credits: edition])
+    }
+
     public var body: some Scene {
         // Keep AppKit’s frame autosave name stable across toolbar changes and rebuilds.
         WindowGroup(id: "resources") {
@@ -34,6 +50,9 @@ public struct CommunityScene: Scene {
         }
         .defaultSize(width: 1100, height: 700)
         .commands {
+            CommandGroup(replacing: .appInfo) {
+                Button("About Macflare", action: showAboutPanel)
+            }
             SidebarCommands()
             MacflareCommands()
             #if DEBUG

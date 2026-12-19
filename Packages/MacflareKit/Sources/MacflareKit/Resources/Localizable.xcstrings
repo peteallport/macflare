@@ -141,6 +141,16 @@
         }
       }
     },
+    "About Macflare": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "About Macflare"
+          }
+        }
+      }
+    },
     "Account": {
       "localizations": {
         "en": {
@@ -521,6 +531,16 @@
         }
       }
     },
+    "Community Edition": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Community Edition"
+          }
+        }
+      }
+    },
     "Compact Rows": {
       "localizations": {
         "en": {
@@ -897,6 +917,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Edit Tag · %@=%@"
+          }
+        }
+      }
+    },
+    "Edition": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Edition"
           }
         }
       }

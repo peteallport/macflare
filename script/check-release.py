@@ -9,7 +9,8 @@ def verify(app):
     contents = app / "Contents"
     with (contents / "Info.plist").open("rb") as file:
         info = plistlib.load(file)
-    if info.get("CFBundleDisplayName") != "Macflare Community" or info.get("CFBundleIconName") != "Community":
+    if (info.get("CFBundleDisplayName") != "Macflare" or info.get("CFBundleName") != "Macflare"
+            or info.get("MacflareCommunityEdition") is not True or info.get("CFBundleIconName") != "Default"):
         raise SystemExit("Unexpected app identity or artwork.")
     executable = contents / "MacOS" / "macflare"
     if not executable.is_file() or not executable.stat().st_size:

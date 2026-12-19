@@ -72,11 +72,13 @@ struct DiagnosticsReport {
     }
 
     private(set) var history: [Status] = []
+    private let isCommunity: Bool
     private let version: String
     private let build: String
     private let system: OperatingSystemVersion
 
     init(bundle: Bundle = .main, system: OperatingSystemVersion = ProcessInfo.processInfo.operatingSystemVersion) {
+        isCommunity = bundle.object(forInfoDictionaryKey: "MacflareCommunityEdition") as? Bool == true
         version = Self.numericVersion(bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String)
         build = Self.numericVersion(bundle.object(forInfoDictionaryKey: "CFBundleVersion") as? String)
         self.system = system
@@ -105,6 +107,9 @@ struct DiagnosticsReport {
             ("Macflare", "\(version) (\(build))"),
             ("macOS", "\(system.majorVersion).\(system.minorVersion).\(system.patchVersion)"),
         ]
+        if isCommunity {
+            fields.append((String(localized: "Edition", bundle: .module), CommunityScene.editionName))
+        }
         if let status = history.last {
             fields.append(("OAuth Registration", status.configured ? "Available" : "Unavailable"))
             fields.append(("Session", status.session.rawValue))
