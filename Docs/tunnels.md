@@ -4,6 +4,8 @@
 
 Macflare reads its own configuration directory, selected folders, and accessible standard cloudflared folders. Choose the folder containing the YAML file with **Grant Access**. In the folder picker, press Shift-Command-period to show hidden folders. Macflare retains a local security-scoped bookmark. It does not request Full Disk Access at launch. No tested operation has established a need for Full Disk Access.
 
+For a locally managed tunnel, keep the credential JSON alongside the YAML or grant access to its folder too. Relative credential paths start in the configuration folder. If the path is omitted, Macflare looks for `<tunnel-uuid>.json` there. When you start the connector, Macflare checks the credential and passes the configuration through an open file descriptor. The original files stay in place. This grant does not give the connector general access to external paths such as custom CA pools.
+
 The app checks cloudflared diagnostics on loopback ports 20241 through 20245, ports assigned to its own connectors, and any port you specify while the workspace is open. Missing diagnostics do not prove a process has stopped. A connector launched outside Macflare has no verified local stop handle. Use its original service manager or Terminal session to stop it.
 
 ## Named tunnels

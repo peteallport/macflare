@@ -115,7 +115,7 @@ struct TunnelAPI {
             guard info?.page == nil || info?.page == page,
                   response.result.allSatisfy({ seen.insert($0.id).inserted }) else { throw TunnelProblem.unconfirmed }
             rows += response.result
-            // Private routes and virtual networks report account-wide totals even when filtered.
+            // Filtered tunnel, route, and virtual network listings can report account-wide totals.
             if totalIncludesUnmatched {
                 if response.result.isEmpty { return rows }
                 if let pages = info?.total_pages {
@@ -137,7 +137,8 @@ struct TunnelAPI {
     }
 
     func tunnels() async throws -> [NamedTunnel] {
-        let rows = try await list(root + "/cfd_tunnel", ["is_deleted": "false"], as: NamedTunnel.self)
+        let rows = try await list(root + "/cfd_tunnel", ["is_deleted": "false"], as: NamedTunnel.self,
+                                  totalIncludesUnmatched: true)
         guard rows.allSatisfy({ UUID(uuidString: $0.id) != nil && ($0.account_tag == nil || $0.account_tag == account) })
         else { throw TunnelProblem.unconfirmed }
         return rows.map { row in

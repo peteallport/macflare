@@ -683,6 +683,20 @@ struct CloudflareAuthManagerTests {
         #expect(last?.query?.contains("page=2") == true)
     }
 
+    @Test func tunnelListIgnoresDeletedTunnelsInAccountTotals() async throws {
+        let id = UUID().uuidString
+        let partial = OAuthStubResponse(status: 200, body: #"{"success":true,"result":[{"id":"\#(id)","name":"Demo"}],"result_info":{"page":1,"per_page":50,"total_count":100}}"#)
+        let empty = OAuthStubResponse(status: 200, body: #"{"success":true,"result":[],"result_info":{"page":1,"per_page":50,"total_count":100}}"#)
+        let fixture = makeFixture(token: token(), responses: [.accounts, partial, empty])
+        await fixture.manager.restore()
+        let api = TunnelAPI(client: fixture.manager.makeAPIClient(), account: "account-one")
+        #expect(try await api.tunnels().map(\.id) == [id])
+        #expect(try await api.tunnels().isEmpty)
+        let urls = await fixture.server.requests.dropFirst().compactMap(\.url)
+        #expect(urls.count == 2)
+        #expect(urls.allSatisfy { $0.query?.contains("is_deleted=false") == true && $0.query?.contains("page=1") == true })
+    }
+
     @Test func filteredRoutesStopAtShortAndEmptyPagesDespiteAccountTotals() async throws {
         let id = UUID().uuidString
         let ip = OAuthStubResponse(status: 200, body: #"{"success":true,"result":[{"id":"ip","tunnel_id":"\#(id)","network":"192.0.2.0/24"}],"result_info":{"page":1,"per_page":50,"total_count":100}}"#)
@@ -726,6 +740,96 @@ struct CloudflareAuthManagerTests {
         await #expect(throws: TunnelProblem.changed) { try await api.apply(change) }
         let requests = await fixture.server.requests
         #expect(requests.allSatisfy { $0.httpMethod == "GET" })
+    }
+
+    private var tunnelDNSToken: AuthToken {
+        AuthToken(accessToken: "test-access", refreshToken: nil, tokenType: "Bearer",
+                  scope: "account-settings.read argotunnel.read argotunnel.write zone.read dns.read dns.write",
+                  expiresAt: Self.instant.addingTimeInterval(3_600))
+    }
+
+    @Test(arguments: [false, true])
+    func tunnelRetryAfterFailedVerificationRequiresReviewedConfiguration(diverged: Bool) async throws {
+        let id = UUID().uuidString.lowercased()
+        let row = NamedTunnel(id: id, name: "Demo", config_src: "cloudflare")
+        var draft = TunnelValue.emptyConfig
+        draft.routes.insert(.object(["hostname": .string("alias.example.test"), "service": .string("http://localhost:8080")]), at: 0)
+        var current = draft
+        if diverged { current.routes[0]["service"] = .string("http://localhost:9090") }
+        func config(_ value: TunnelValue) -> OAuthStubResponse {
+            OAuthStubResponse(status: 200, body: #"{"success":true,"result":{"config":\#(value.json)}}"#)
+        }
+        let initial = config(.emptyConfig)
+        let zones = OAuthStubResponse(status: 200, body: #"{"success":true,"result":[{"id":"zone","name":"example.test"}],"result_info":{"total_count":1}}"#)
+        let empty = OAuthStubResponse(status: 200, body: #"{"success":true,"result":[]}"#)
+        let created = OAuthStubResponse(status: 200, body: #"{"success":true,"result":{"id":"record","type":"CNAME","name":"alias.example.test","content":"\#(id).cfargotunnel.com","proxied":true}}"#)
+        let fixture = makeFixture(token: tunnelDNSToken, responses: [
+            .accounts, initial, initial, zones, empty,
+            initial, config(draft), .init(status: 503, body: "{}"),
+            config(current), config(current), empty, created,
+        ])
+        await fixture.manager.restore()
+        let account = try #require(fixture.manager.accounts.first)
+        let form = TunnelSheetController(action: .config(row), account: account, auth: fixture.manager)
+        await form.load()
+        form.draft = draft.json
+        _ = await form.advance(saving: false)
+        let plan = try #require(form.changes.first)
+        #expect(plan.id == "alias.example.test")
+        #expect(!(await form.advance(saving: true)))
+        #expect(form.message != nil)
+        #expect(!form.committed)
+        #expect(form.changes == [plan])
+
+        let finished = await form.advance(saving: true)
+        let writes = await fixture.server.requests.filter { $0.httpMethod != "GET" }
+        #expect(form.message == nil)
+        #expect(finished == !diverged)
+        #expect(form.committed == !diverged)
+        if diverged {
+            #expect(form.latest == current)
+            #expect(writes.compactMap(\.httpMethod) == ["PUT"])
+        } else {
+            #expect(form.changes.isEmpty)
+            #expect(writes.compactMap(\.httpMethod) == ["PUT", "POST"])
+            #expect(writes.last?.url?.path == "/client/v4/zones/zone/dns_records")
+            let body = try #require(writes.last?.httpBody)
+            #expect(try JSONDecoder().decode(TunnelRecord.self, from: body) == plan.record)
+        }
+    }
+
+    @Test func localTunnelAlreadySavedStillAppliesReviewedDNS() async throws {
+        let id = UUID().uuidString.lowercased()
+        let dir = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let credentials = dir.appending(path: id + ".json")
+        let credential = LocalCredential(AccountTag: "account-one", TunnelID: id, TunnelSecret: "test")
+        try JSONEncoder().encode(credential).write(to: credentials)
+        let url = dir.appending(path: "config.yml")
+        let draft = "tunnel: \(id)\ncredentials-file: \(credentials.path)\n"
+        let original = draft + "ingress:\n  - hostname: alias.example.test\n    service: http://localhost:8080\n  - service: http_status:404\n"
+        try Data(original.utf8).write(to: url)
+        let row = OAuthStubResponse(status: 200, body: #"{"success":true,"result":{"id":"\#(id)","name":"Demo","config_src":"local"}}"#)
+        let zones = OAuthStubResponse(status: 200, body: #"{"success":true,"result":[{"id":"zone","name":"example.test"}],"result_info":{"total_count":1}}"#)
+        let records = OAuthStubResponse(status: 200, body: #"{"success":true,"result":[{"id":"record","type":"CNAME","name":"alias.example.test","content":"\#(id).cfargotunnel.com"}],"result_info":{"total_count":1}}"#)
+        let fixture = makeFixture(token: tunnelDNSToken, responses: [
+            .accounts, row, zones, records, records, .init(status: 200, body: #"{"success":true,"result":{"id":"record"}}"#),
+        ])
+        await fixture.manager.restore()
+        let account = try #require(fixture.manager.accounts.first)
+        let form = try TunnelSheetController(action: .file(TunnelFile.read(url)), account: account, auth: fixture.manager)
+        await form.load()
+        form.draft = draft
+        _ = await form.advance(saving: false)
+        #expect(form.changes.map(\.id) == ["alias.example.test"])
+        // Simulate an atomic write that completed before the verification read failed.
+        try Data(draft.utf8).write(to: url, options: .atomic)
+        #expect(await form.advance(saving: true))
+        #expect(form.changes.isEmpty)
+        let writes = await fixture.server.requests.filter { $0.httpMethod != "GET" }
+        #expect(writes.compactMap(\.httpMethod) == ["DELETE"])
+        #expect(writes.last?.url?.path == "/client/v4/zones/zone/dns_records/record")
     }
 
     @Test func routeResetSendsAndVerifiesTheDefaultNetwork() async throws {

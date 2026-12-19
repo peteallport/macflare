@@ -41,6 +41,48 @@ struct TunnelFile: Hashable, Sendable, Identifiable {
         return Self(url: url, tunnel: tunnel, source: source, accountID: owner(url, tunnel: tunnel, config: config))
     }
 
+    /// A sandboxed child cannot use the app's folder bookmarks. Resolve the credential only
+    /// on an explicit start, and pass both inputs together without changing the user's YAML.
+    func connectorConfiguration(grants: Set<URL>) throws -> Data {
+        var config = try TunnelYAML.decode(source)
+        let folder = url.deletingLastPathComponent()
+        let path = config["credentials-file"] ?? config["cred-file"] ?? .string(tunnel + ".json")
+        guard let name = path.text, !name.isEmpty, config["token-file"] == nil else {
+            throw TunnelProblem("Choose a tunnel credential JSON file or use Connect With Token.")
+        }
+        let folders = grants.union([folder]).map { $0.resolvingSymlinksInPath().standardizedFileURL.path }
+        let credential: URL
+        if name.hasPrefix("~/") {
+            let relative = String(name.dropFirst(2))
+            guard let home = NSHomeDirectoryForUser(NSUserName()) else { throw TunnelProblem.invalid }
+            credential = URL(filePath: home).appending(path: relative)
+        } else {
+            credential = URL(filePath: name, relativeTo: folder).absoluteURL
+        }
+        let parent = credential.deletingLastPathComponent().resolvingSymlinksInPath().standardizedFileURL.path
+        guard folders.contains(where: { parent == $0 || parent.hasPrefix($0 + "/") }) else {
+            throw TunnelProblem("Grant access to the folder containing the tunnel credential file.")
+        }
+        let fd = open(credential.path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK)
+        guard fd >= 0 else { throw TunnelProblem("Check the credential file and its folder permissions.") }
+        let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        defer { try? handle.close() }
+        var info = stat()
+        guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_size < 16384,
+              let data = try handle.read(upToCount: 16384), data.count == info.st_size,
+              let value = try? JSONDecoder().decode(LocalCredential.self, from: data),
+              let id = UUID(uuidString: value.TunnelID), !value.AccountTag.isEmpty, !value.TunnelSecret.isEmpty,
+              UUID(uuidString: tunnel).map({ $0 == id }) ?? true,
+              accountID == nil || value.AccountTag == accountID else {
+            throw TunnelProblem("Check that the credential file belongs to this tunnel.")
+        }
+        config["tunnel"] = .string(value.TunnelID)
+        config["credentials-file"] = nil
+        config["cred-file"] = nil
+        config["credentials-contents"] = .string(String(decoding: try JSONEncoder().encode(value), as: UTF8.self))
+        return try JSONEncoder().encode(config)
+    }
+
     func save(_ updated: String) throws {
         let new = try TunnelYAML.decode(updated).validated()
         guard new["token"] == nil, new["credentials-contents"] == nil, new["tunnel"]?.text == tunnel else { throw TunnelProblem("Changing the tunnel identity in place is unsafe.") }
@@ -55,13 +97,12 @@ struct TunnelFile: Hashable, Sendable, Identifiable {
     }
 }
 
-/// Retain access only for folders the user explicitly selected. The app needs
-/// the scope for the lifetime of any connector reading its configuration.
+/// Retain access only for folders the user explicitly selected.
 @MainActor
 final class TunnelFolders {
     static let shared = TunnelFolders()
     private let key = "tunnels.folders"
-    private var grants = Set<URL>()
+    private(set) var grants = Set<URL>()
     private var expired = false
     static let managed = URL.applicationSupportDirectory.appending(path: "Macflare/Tunnels", directoryHint: .isDirectory)
 

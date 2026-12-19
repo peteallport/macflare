@@ -42,6 +42,22 @@ struct TunnelHostTests {
         #expect(String(decoding: data, as: UTF8.self).contains("--allowed-mail"))
     }
 
+    @MainActor @Test func sandboxedConnectorReadsConfigurationFromAnUnlinkedDescriptor() async throws {
+        let input = try ConnectorRunner.configurationInput(Data(yaml.utf8))
+        defer { try? input.close() }
+        var info = stat()
+        try #require(fstat(input.fileDescriptor, &info) == 0)
+        #expect(info.st_nlink == 0)
+        #expect(info.st_mode & 0o077 == 0)
+        #expect(try input.readToEnd() == Data(yaml.utf8))
+        guard ConnectorRunner.shared.available else { return }
+        let config = try TunnelYAML.decode(yaml)
+        try await ConnectorRunner.shared.validate(config.json)
+        var invalid = config
+        invalid.routes.removeLast()
+        await #expect(throws: TunnelProblem.invalid) { try await ConnectorRunner.shared.validate(invalid.json) }
+    }
+
     @MainActor @Test func fixtureWindowShowsAccountAndQuickRows() async throws {
         let host = NSHostingController(rootView: TunnelDemoView().modifier(ResourceHeader(section: .tunnels)))
         host.sizingOptions = []

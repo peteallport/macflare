@@ -90,20 +90,32 @@ final class ConnectorRunner {
 
     var loginItems: [String: String] { defaults.dictionary(forKey: loginKey) as? [String: String] ?? [:] }
 
+    /// Unlink before writing. The child inherits a seekable descriptor, with no secret
+    /// in argv, the environment, or a named file left behind if the app quits.
+    static func configurationInput(_ data: Data) throws -> FileHandle {
+        let path = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString).path
+        let fd = open(path, O_RDWR | O_CREAT | O_EXCL | O_CLOEXEC, 0o600)
+        guard fd >= 0 else { throw TunnelProblem("Couldn’t prepare the connector configuration.") }
+        let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        guard unlink(path) == 0 else { throw TunnelProblem("Couldn’t secure the connector configuration.") }
+        try handle.write(contentsOf: data)
+        try handle.seek(toOffset: 0)
+        return handle
+    }
+
     /// Validate the same text the user previewed with the packaged parser.
     /// Run the offline subcommand only, with no ambient Cloudflare credentials.
     func validate(_ source: String) async throws {
         guard available else { throw TunnelProblem("The packaged connector is required to validate ingress rules.") }
-        let file = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString + ".yml")
-        defer { try? FileManager.default.removeItem(at: file) }
-        try Data(source.utf8).write(to: file, options: .withoutOverwriting)
+        let input = try Self.configurationInput(Data(source.utf8))
+        defer { try? input.close() }
         let task = Process()
         task.executableURL = tool
-        task.environment = ["HOME": file.deletingLastPathComponent().path]
-        task.arguments = ["tunnel", "--config", file.path, "ingress", "validate"]
+        task.environment = ["HOME": FileManager.default.temporaryDirectory.path]
+        task.arguments = ["tunnel", "--config", "/dev/fd/0", "ingress", "validate"]
         task.standardOutput = FileHandle.nullDevice
         task.standardError = FileHandle.nullDevice
-        task.standardInput = FileHandle.nullDevice
+        task.standardInput = input
         try task.run()
         defer { if task.isRunning { task.terminate() } }
         for _ in 0 ..< 200 {
@@ -206,11 +218,18 @@ final class ConnectorRunner {
         process.currentDirectoryURL = folder
         var args = ["tunnel", "--no-autoupdate", "--metrics", "127.0.0.1:\(port)"]
         var environment = ["HOME": folder.path]
+        var input: FileHandle?
+        defer { try? input?.close() }
         if let quick {
             args += quick
         } else if let file {
             guard try TunnelFile.read(file.url) == file else { throw TunnelProblem.changed }
-            args += ["--config", file.url.path, "run"]
+            if file.url.deletingLastPathComponent().standardizedFileURL.path == folder.standardizedFileURL.path {
+                args += ["--config", file.url.path, "run"]
+            } else {
+                input = try Self.configurationInput(file.connectorConfiguration(grants: TunnelFolders.shared.grants))
+                args += ["--config", "/dev/fd/0", "run"]
+            }
         } else {
             guard let secret = try credential ?? token(id), !secret.isEmpty else {
                 throw TunnelProblem("Connect this tunnel using a connector token or its Cloudflare account.")
@@ -221,7 +240,7 @@ final class ConnectorRunner {
         }
         process.arguments = args
         process.environment = environment
-        process.standardInput = FileHandle.nullDevice
+        process.standardInput = input ?? FileHandle.nullDevice
         process.standardOutput = FileHandle.nullDevice
         process.standardError = FileHandle.nullDevice
         try process.run()

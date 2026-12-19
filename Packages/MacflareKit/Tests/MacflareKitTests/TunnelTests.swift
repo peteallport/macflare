@@ -93,6 +93,47 @@ struct TunnelTests {
         #expect(try TunnelFile.read(url).source.hasSuffix("warn"))
     }
 
+    @Test func connectorUsesOnlyTheSelectedTunnelAndGrantedCredentials() throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+        let configs = root.appending(path: "configs", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: configs, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let credential = LocalCredential(AccountTag: "fixture", TunnelID: id, TunnelSecret: Data(repeating: 1, count: 32).base64EncodedString())
+        let adjacent = configs.appending(path: id + ".json")
+        try JSONEncoder().encode(credential).write(to: adjacent)
+        let url = configs.appending(path: "config.yml")
+        func file(_ path: String?) throws -> TunnelFile {
+            let source = yaml.replacingOccurrences(of: "credentials-file: /tmp/example.json",
+                                                   with: path.map { "credentials-file: " + $0 } ?? "")
+            try Data(source.utf8).write(to: url)
+            return try TunnelFile.read(url)
+        }
+        for path in [nil, adjacent.lastPathComponent, adjacent.path] {
+            let external = try file(path)
+            let input = try external.connectorConfiguration(grants: [])
+            let config = try JSONDecoder().decode(TunnelValue.self, from: input)
+            #expect(config["credentials-file"] == nil)
+            #expect(config["tunnel"]?.text == id)
+            #expect(config.hosts == ["demo.example.test"])
+            let contents = try #require(config["credentials-contents"]?.text)
+            let embedded = try JSONDecoder().decode(LocalCredential.self, from: Data(contents.utf8))
+            #expect(embedded.TunnelID == id)
+            #expect(embedded.TunnelSecret == credential.TunnelSecret)
+            #expect(try TunnelFile.read(url) == external)
+        }
+        let outside = root.appending(path: "outside.json")
+        try FileManager.default.moveItem(at: adjacent, to: outside)
+        let separate = try file(outside.path)
+        #expect(throws: TunnelProblem.self) { try separate.connectorConfiguration(grants: []) }
+        _ = try separate.connectorConfiguration(grants: [root])
+        try FileManager.default.createSymbolicLink(at: adjacent, withDestinationURL: outside)
+        let linked = try file(adjacent.path)
+        #expect(throws: TunnelProblem.self) { try linked.connectorConfiguration(grants: []) }
+        let other = LocalCredential(AccountTag: "fixture", TunnelID: UUID().uuidString, TunnelSecret: credential.TunnelSecret)
+        try JSONEncoder().encode(other).write(to: outside)
+        #expect(throws: TunnelProblem.self) { try separate.connectorConfiguration(grants: [root]) }
+    }
+
     @Test func discoveryUsesIdentityAndSeparatesHealth() throws {
         let a = NamedTunnel(id: id, name: "Demo", status: "healthy")
         let b = NamedTunnel(id: UUID().uuidString, name: "Demo")

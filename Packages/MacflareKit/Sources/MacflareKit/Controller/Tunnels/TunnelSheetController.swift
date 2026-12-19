@@ -235,14 +235,17 @@ final class TunnelSheetController {
                 guard changes.isEmpty else { throw TunnelProblem.changed }
                 writer = nil
             }
-            if !committed, try TunnelFile.read(file.url) != file {
-                preview = false
-                try await prepare()
-                return false
-            }
             if !committed {
                 guard prepared != nil else { throw TunnelProblem.invalid }
-                try file.save(draft)
+                let current = try TunnelFile.read(file.url)
+                guard current.tunnel == file.tunnel, current.accountID == file.accountID,
+                      current.source == file.source || current.source == draft else {
+                    preview = false
+                    try await prepare()
+                    return false
+                }
+                // The atomic write may have succeeded before its verification read failed.
+                if current.source != draft { try file.save(draft) }
                 committed = true
             }
             if let writer { try await applyDNS(writer) }
@@ -276,7 +279,7 @@ final class TunnelSheetController {
                 if case let .config(row) = action { current = try await writer.config(row.id) }
                 else if let file = localFile { current = try TunnelYAML.decode(TunnelFile.read(file.url).source) }
                 else { throw TunnelProblem.changed }
-                guard current.hosts.contains(first.id) != first.removing else { throw TunnelProblem.changed }
+                guard current == prepared, current.hosts.contains(first.id) != first.removing else { throw TunnelProblem.changed }
             }
             try await writer.apply(first)
             changes.removeFirst()
@@ -290,8 +293,11 @@ final class TunnelSheetController {
             else { _ = try await writer.create(name) }
         case let .rename(row): try await writer.rename(row, to: name)
         case let .config(row):
+            guard let prepared else { throw TunnelProblem.invalid }
             let current = try await writer.config(row.id)
-            guard current == base, let prepared else {
+            // A retry can confirm the previous PUT. Replanning from that result would drop pending DNS.
+            if current == prepared { return true }
+            guard current == base else {
                 preview = false
                 try await prepare()
                 return false
