@@ -1,0 +1,4 @@
+// Created by Peter C. Allport
+// Copy outside the checkout. Fill in both values before enabling local signing.
+DEVELOPMENT_TEAM =
+PRODUCT_BUNDLE_IDENTIFIER =

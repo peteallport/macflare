@@ -1,0 +1,128 @@
+#!/usr/bin/env python3
+"""Community development commands. Created by Peter C. Allport."""
+import argparse
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[1]
+PACKAGE = ROOT / "Packages/MacflareKit"
+os.chdir(ROOT)
+
+
+def package_cache():
+    # Keep the two Xcode projects on one job-owned checkout without consulting the
+    # machine cache. SwiftPM can fall back after an incomplete clone that Xcode rejects.
+    if os.environ.get("GITHUB_ACTIONS") != "true":
+        return []
+    return ["-disablePackageRepositoryCache", "-clonedSourcePackagesDirPath",
+            str(Path(os.environ["RUNNER_TEMP"]) / "macflare-source-packages")]
+
+
+def run(*cmd, **kw):
+    subprocess.run(cmd, check=True, **kw)
+
+
+def doctor():
+    missing = []
+    for tool in ("xcodebuild", "swift", "swiftlint", "swiftformat", "gitleaks", "periphery"):
+        print(tool, "available" if shutil.which(tool) else "missing")
+        if not shutil.which(tool):
+            missing.append(tool)
+    run("xcodebuild", "-version")
+    print("Local signing override:", "present" if
+          (Path.home() / "Library/Application Support/Macflare/Development/Signing.xcconfig").is_file()
+          else "absent (ad hoc available)")
+    if missing:
+        raise SystemExit("See CONTRIBUTING.md for installation instructions.")
+
+
+def feature(name, apply):
+    if not re.fullmatch("[A-Z][a-zA-Z0-9]{1,48}", name):
+        raise SystemExit("Use a Swift feature name, for example DNS.")
+    files = {
+        "Model": ("import Foundation", "struct NAME: Hashable, Sendable {\n    let title: String\n}", ""),
+        "Controller": ("import Observation", "@MainActor\n@Observable\nfinal class NAMEController {\n    var items: [NAME] = []\n}", "Controller"),
+        "View": ("import SwiftUI", "struct NAMEView: View {\n    let item: NAME\n\n    var body: some View { Text(item.title) }\n}", "View"),
+        "Previews": ("#if DEBUG\nimport SwiftUI", '#Preview { NAMEView(item: NAME(title: "Example")) }\n#endif', "Preview"),
+    }
+    paths = {PACKAGE / f"Sources/MacflareKit/{area}/{name}/{name}{suffix}.swift":
+             imports + "\n\n" + body.replace("NAME", name) for area, (imports, body, suffix) in files.items()}
+    paths[PACKAGE / f"Tests/MacflareKitTests/{name}Tests.swift"] = (
+        'import Testing\n@testable import MacflareKit\n\n'
+        f'@MainActor\n@Test func empty{name}() {{\n    #expect({name}Controller().items.isEmpty)\n}}')
+    if any(p.exists() or not p.resolve().is_relative_to(PACKAGE) for p in paths):
+        raise SystemExit("Feature paths must be new and inside the package.")
+    for path, content in paths.items():
+        print(path.relative_to(ROOT))
+        if apply:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with path.open("x") as out:
+                out.write("// Created by Peter C. Allport\n" + content + "\n")
+
+
+def test(suite):
+    env = os.environ.copy()
+    if suite == "full":
+        env["MACFLARE_FULL_COVERAGE"] = "1"
+        (ROOT / "build").mkdir(exist_ok=True)
+        env.setdefault("MACFLARE_BASELINE_DIR", str(ROOT / "VisualReferences"))
+        env.setdefault("MACFLARE_REPORT_DIR", str(ROOT / "build" / "VisualReports"))
+        env.setdefault("MACFLARE_CATALOG_CAPTURE_DIR", env["MACFLARE_REPORT_DIR"])
+        Path(env["MACFLARE_REPORT_DIR"]).mkdir(parents=True, exist_ok=True)
+    dependencies = ["--disable-dependency-cache"] if env.get("GITHUB_ACTIONS") == "true" else []
+    run("swift", "test", "--package-path", PACKAGE, "--disable-automatic-resolution", *dependencies, env=env)
+    with tempfile.TemporaryDirectory(prefix="macflare-") as scratch:
+        entitlements = Path(scratch) / "Debug.entitlements"
+        run(sys.executable, "script/prepare_ad_hoc_entitlements.py", "Debug", entitlements)
+        run("xcodebuild", "test", "-project", "macflare.xcodeproj", "-scheme", "Macflare Community",
+            "-configuration", "Debug", "-destination", "platform=macOS", "-only-testing:macflareTests",
+            "-parallel-testing-enabled", "NO", "-disableAutomaticPackageResolution",
+            "-onlyUsePackageVersionsFromResolvedFile", "-derivedDataPath", ROOT / "build/CI",
+            *package_cache(),
+            "CODE_SIGN_IDENTITY=-", "DEVELOPMENT_TEAM=", f"MACFLARE_CODE_SIGN_ENTITLEMENTS={entitlements}")
+    if suite == "full":
+        run(sys.executable, "-B", "script/performance.py", env["MACFLARE_REPORT_DIR"])
+        run(sys.executable, "-B", "script/check-localization.py", "--build", PACKAGE / ".build")
+        for script in ("test-public-content", "test-pre-commit", "test-quality-tools"):
+            run(sys.executable, "-B", f"script/{script}.py")
+        run(sys.executable, "-B", "script/atlas.py", "--check")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    subs = parser.add_subparsers(dest="action", required=True)
+    subs.add_parser("reload").add_argument("files", nargs="+")
+    for cmd in ("doctor", "build", "run"):
+        subs.add_parser(cmd)
+    subs.add_parser("architecture").add_argument("--check", action="store_true")
+    subs.add_parser("test").add_argument("suite", choices=["critical", "full"])
+    new = subs.add_parser("feature")
+    new.add_argument("name")
+    new.add_argument("--apply", action="store_true")
+    args = parser.parse_args()
+    if args.action == "doctor":
+        doctor()
+    elif args.action == "architecture":
+        run(sys.executable, "-B", "script/atlas.py", *(["--check"] if args.check else []))
+    elif args.action == "feature":
+        feature(args.name, args.apply)
+    elif args.action == "test":
+        test(args.suite)
+    elif args.action == "reload":
+        run("./script/swapify.sh", "reload", *args.files)
+    elif args.action == "run":
+        run("./script/build_and_run.sh")
+    else:
+        run("./script/build_and_run.sh", "--build-only")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except subprocess.CalledProcessError as error:
+        sys.exit(error.returncode)

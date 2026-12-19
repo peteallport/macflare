@@ -1,0 +1,4 @@
+{
+  "clientID": "",
+  "readScopes": ["zone.read", "dns.read"]
+}

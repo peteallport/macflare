@@ -7,7 +7,7 @@
 
 import Foundation
 import Testing
-@testable import macflare
+@testable import MacflareKit
 
 /// Exercises the real loopback listener with an injected browser opener. These
 /// tests exchange only synthetic callbacks on 127.0.0.1, without opening a browser.

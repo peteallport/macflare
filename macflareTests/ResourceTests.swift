@@ -7,7 +7,7 @@
 
 import Foundation
 import Testing
-@testable import macflare
+@testable import MacflareKit
 
 @MainActor
 struct ResourceTests {

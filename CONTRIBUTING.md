@@ -1,6 +1,6 @@
 # Contributing to macflare
 
-Macflare is a native macOS prototype with PKCE sign-in, a read-only Resource Workspace, session refresh, and sign-out.
+Macflare is a native macOS prototype with PKCE sign-in, a resource workspace with tag writes and an isolated demo, session refresh, and sign-out.
 
 ## Toolchain and platforms
 
@@ -31,7 +31,7 @@ Clone the repository, then enable staged validation once per clone:
 git config core.hooksPath .githooks
 ```
 
-Open `macflare.xcodeproj`, choose the `macflare` scheme and **My Mac**, or check the build without launching it with `./script/build_and_run.sh --build-only`. This uses ad hoc signing when no development identity is configured.
+Open `macflare.xcodeproj`, choose the `Macflare Community` scheme and **My Mac**, or check the build without launching it with `./script/build_and_run.sh --build-only`. This uses ad hoc signing when no development identity is configured.
 
 ### Development Launcher
 
@@ -48,7 +48,7 @@ Use these commands to run the Debug unit/UI tests and build Release with ad-hoc 
 ```bash
 python3 script/prepare_ad_hoc_entitlements.py Debug "$PWD/build/ad-hoc-Debug.entitlements"
 xcodebuild test \
-  -project macflare.xcodeproj -scheme macflare \
+  -project macflare.xcodeproj -scheme "Macflare Community" \
   -configuration Debug -destination 'platform=macOS' \
   -parallel-testing-enabled NO \
   -disableAutomaticPackageResolution -onlyUsePackageVersionsFromResolvedFile \
@@ -57,14 +57,14 @@ xcodebuild test \
 
 python3 script/prepare_ad_hoc_entitlements.py Release "$PWD/build/ad-hoc-Release.entitlements"
 xcodebuild build \
-  -project macflare.xcodeproj -scheme macflare \
+  -project macflare.xcodeproj -scheme "Macflare Community" \
   -configuration Release -destination 'generic/platform=macOS' \
   -disableAutomaticPackageResolution -onlyUsePackageVersionsFromResolvedFile \
   ARCHS='arm64 x86_64' ONLY_ACTIVE_ARCH=NO \
   MACFLARE_CODE_SIGN_ENTITLEMENTS="$PWD/build/ad-hoc-Release.entitlements" \
   CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=YES CODE_SIGNING_ALLOWED=YES DEVELOPMENT_TEAM=
 
-swiftformat macflare macflareTests macflareUITests --lint --cache ignore
+swiftformat macflare macflareTests macflareUITests Packages/MacflareKit/Sources Packages/MacflareKit/Tests --lint --cache ignore
 swiftlint rules --config .swiftlint.yml > /dev/null
 swiftlint lint --quiet --no-cache
 python3 -B -u script/test-pre-commit.py
@@ -76,7 +76,7 @@ The [CI workflow](.github/workflows/macos.yml) runs staged-validation regression
 
 ## App icon
 
-[`macflare/Default.icon`](macflare/Default.icon) contains the updated **Default** Icon Composer document from the design collection delivered on 23 October 2026. All package contents are copied unchanged from `Icons/Default.icon`. It lives outside the asset catalog in the app's synchronized source folder, so Xcode includes it in the macOS target automatically. Both app configurations set `ASSETCATALOG_COMPILER_APPICON_NAME` to `Default`.
+[`macflare/Default.icon`](macflare/Default.icon) contains the updated **Default** Icon Composer document from the design collection delivered on 23 October 2026. All package contents are copied unchanged from `Icons/Default.icon`. It lives outside the asset catalog in the app's synchronized source folder, so Xcode includes it in the macOS target automatically. The Community target selects a separate Community variant. Keep the original intact.
 
 Preserve the document's appearance and material settings, its seven embedded SVGs, and the rear cloud's straight lower edge. The rear cloud uses matching native glass properties and a separate softer Dark/Mono asset. Every group has a watchOS-only translation of 24 points right and 24 points up; these saved design settings do not add a watchOS target or change the macOS composition. The app and tests remain macOS 14.0+ only.
 
@@ -96,7 +96,7 @@ For interactive UI work on Apple silicon, the default Run action and `./script/b
 ./script/build_and_run.sh
 ```
 
-Save a view to reload it. To relaunch with a watcher already running, use `./script/swapify.sh run`. With the watcher stopped, use `./script/swapify.sh reload macflare/View/ResourceList.swift` for an explicit reload without snapshots. Rebuild for changes to model classes, startup, dependencies, or signing. Reloading files with class definitions can cause duplicate Objective-C class registrations.
+Save a view to reload it. To relaunch with a watcher already running, use `./script/swapify.sh run`. With the watcher stopped, use `./script/swapify.sh reload Packages/MacflareKit/Sources/MacflareKit/View/Resources/ResourceList.swift` for an explicit reload without snapshots. Rebuild for changes to model classes, startup, dependencies, or signing. Reloading files with class definitions can cause duplicate Objective-C class registrations.
 
 The reloadable app uses sample data and a separate ad hoc identity. Swapify disables App Sandbox and hardened runtime only for its Debug process. Keep the private `.swapify/` directory local. Use the wrapper so Xcode receives the fixture settings and locked packages. Use `./script/build_and_run.sh --verify` for live sign-in, Keychain, iCloud, and Dock testing. Regular Debug and Release builds retain sandboxing and hardened runtime. Release also retains library validation and omits debugger access. The existing Inject integration remains Debug-only.
 
@@ -199,7 +199,7 @@ protection and required CI are additional layers, not substitutes.
   Never commit real API responses, account exports, session tokens, private keys,
   provisioning files, screenshots containing private data, or local configuration.
   Images and arbitrary private prose still need human review.
-- **Unused Swift:** Periphery 3.8.0 runs strictly against the `macflare` scheme,
+- **Unused Swift:** Periphery 3.8.0 runs strictly against the `Macflare Community` scheme,
   including tests. Remove verified dead code; retain genuine framework entry points
   only with a narrow documented annotation. Do not add a blanket findings baseline.
 - **Workflow safety:** actionlint 1.7.12 and zizmor 1.31.1 validate Actions. Actions
@@ -247,3 +247,13 @@ branches other than the checked-out branch. `--all-history` is an explicit audit
 all local refs, including retired development branches; those old refs may retain
 historical local configuration. Clean promotion preserves final code changes without
 importing that ancestry into main. It does not erase old GitHub PRs, forks, or caches.
+
+## Coverage Suites
+
+`bin/macflare test critical` runs package and app-hosted unit tests. `bin/macflare test full` adds offscreen comparisons, timings, catalog validation, and hook fixtures. Hosted CI additionally runs the UI suite, Periphery, and a universal Release build. The full jobs run nightly and on manual dispatch. Inspect synthetic captures in the workflow artifact. Logs and signing configuration stay off the artifact.
+
+Keep accepted sidebar PNGs under `VisualReferences/` only after inspecting the same macOS major version and repeating the render. New images stay advisory until accepted. Check that a real search, selection, or save changes the replay checkpoint expected by its tests. The Debug catalog and replay are excluded from Release.
+
+Run `python3 -B script/performance.py build/VisualReports` on the measuring host. The report identifies the processor and OS family. Once repeated samples under comparable load justify a limit, add a profile to `Config/Performance.json` keyed by the report profile, resource count, and measured operation in milliseconds. Review the change before enabling `--enforce`. A missing profile cannot pass enforcement.
+
+The critical hosted job also renders Welcome and both inspector selection states offscreen. Full runs cover additional widths and appearances. Set `MACFLARE_REQUIRE_BASELINES=1` only after approving the matching reference set for that runtime. A mismatched reference produces a difference image. Store reports separately from baseline images. Do not treat a comparison against a newly generated image as a reviewed baseline.

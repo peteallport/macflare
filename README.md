@@ -1,6 +1,8 @@
 # macflare
 
-Power tools for Cloudflare natively on macOS. Coming very soon!
+Macflare is a native macOS workspace for browsing Cloudflare resources and managing tags.
+
+[Run your own copy](GETTING_STARTED.md) · [Architecture Atlas](Docs/Architecture/README.md) · [Contributor Guide](CONTRIBUTING.md)
 
 Macflare is open source and currently in active development. [View the roadmap](https://github.com/users/peteallport/projects/6/views/3)
 
@@ -17,7 +19,7 @@ git config core.hooksPath .githooks
 ./script/build_and_run.sh --build-only
 ```
 
-This builds Debug without installing it. With [development signing](CONTRIBUTING.md#development-launcher) configured, run `./script/build_and_run.sh --verify` to update and launch the shared Dock app. You can also open `macflare.xcodeproj` in Xcode and select the `macflare` scheme on **My Mac**. See [CONTRIBUTING.md](CONTRIBUTING.md) for test commands, Release builds, signing, and [Swapify UI development](CONTRIBUTING.md#dependencies-and-hot-reload). The default `./script/build_and_run.sh` starts a separate fixture-only hot reload session on Apple silicon.
+This builds Debug without installing it. With [development signing](CONTRIBUTING.md#development-launcher) configured, run `./script/build_and_run.sh --verify` to update and launch the shared Dock app. You can also open `macflare.xcodeproj` in Xcode and select the `Macflare Community` scheme on **My Mac**. See [CONTRIBUTING.md](CONTRIBUTING.md) for test commands, Release builds, signing, and [Swapify UI development](CONTRIBUTING.md#dependencies-and-hot-reload). The default `./script/build_and_run.sh` starts a separate fixture-only hot reload session on Apple silicon.
 
 ## 🛠️ Engineering baseline
 
@@ -38,7 +40,7 @@ Use short-lived feature branches and pull requests into `main`; there is no sepa
 
 Choose an account and optionally a domain in the toolbar. In the **Tags** sidebar section, select one or more values to match any of them. **All Tags** clears tag value and key filters while keeping other search criteria. Choose **Filters → Tag Status** to show tagged, untagged, unknown, or unsupported resources. Press ⌘F to search names, IDs and tags. Combine terms such as `router env=prod`, `type:worker`, `domain:example.com` or `tag:team`. Choose **Filters** to add type or tag tokens. Multiple types match any selected type. Every selected tag key must be present. In **View Options**, choose **Group by Environment** or another tag to separate resources by value. **Group by Tag Key** shows a resource under each of its keys. Alternating rows are on by default. The footer counts distinct matches. Select a row to show its inspector, or press ⌥⌘I to toggle it. Click a tag to edit its key and value in **Manage Tags**, or click **Add Tag** to start with empty fields. Use ⇧⌘C to copy rows. Click headers to sort, drag to resize or reorder optional columns, and use **View Options** to change columns, density, striping or sidebar sections.
 
-Macflare joins [Resource Tagging](https://developers.cloudflare.com/resource-tagging/) with account and zone listings, including Workers, D1, R2, KV, Queues, Access, DNS and Pages. Choose **Coverage** or **Partial Coverage** in the footer to see counts and listing limits. **Update Access** appears there when a requested read permission is missing. The account menu also offers it for manual reauthorization. Coverage depends on the [catalog](macflare/Services/API/ProductCatalog.swift), plan and granted reads. A missing tag permission leaves tag status unknown. A type outside the tagging catalog appears under **Not Taggable**.
+Macflare joins [Resource Tagging](https://developers.cloudflare.com/resource-tagging/) with account and zone listings, including Workers, D1, R2, KV, Queues, Access, DNS and Pages. Choose **Coverage** or **Partial Coverage** in the footer to see counts and listing limits. **Update Access** appears there when a requested read permission is missing. The account menu also offers it for manual reauthorization. Coverage depends on the [catalog](Packages/MacflareKit/Sources/MacflareKit/Model/Resources/Network/ProductCatalog.swift), plan and granted reads. A missing tag permission leaves tag status unknown. A type outside the tagging catalog appears under **Not Taggable**.
 
 Select one or more resources and use **Actions** or the row context menu to edit names, manage tags, copy rows, or preview deletion. Each resource counts once across tag groups. For deletion, type the exact phrase shown (for example, `delete 3 records`) to enable **Preview** and **Save on This Mac**. **Preview** keeps changes in the current window. Filters match both the original and previewed rows. **Discard Changes** drops unsaved edits.
 

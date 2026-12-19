@@ -8,7 +8,7 @@
 import Foundation
 import SwiftData
 import Testing
-@testable import macflare
+@testable import MacflareKit
 
 @MainActor
 struct ItemPersistenceTests {

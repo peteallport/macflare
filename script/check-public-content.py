@@ -97,7 +97,7 @@ def main():
                 rb'<key>\s*com\.apple\.developer\.ubiquity-kvstore-identifier\s*</key>\s*'
                 rb'<string>(?!\$\(TeamIdentifierPrefix\)\$\(PRODUCT_BUNDLE_IDENTIFIER\)</string>)', data):
             findings.append((name, 'private-icloud-identity'))
-        if lower.startswith('macflare/') and lower.endswith('.swift') and (raw_path, oid) in snapshots:
+        if lower.startswith(('macflare/', 'packages/macflarekit/sources/')) and lower.endswith('.swift') and (raw_path, oid) in snapshots:
             if re.search(rb'(?i)(?:\b(?:keychain)?service\s*(?::\s*String\s*)?[=:]|'
                          rb'kSecAttr(?:Service|AccessGroup)(?:\s+as\s+String)?\s*\]?\s*[=:])\s*"[^"\\]', data):
                 findings.append((name, 'literal-keychain-identity'))
