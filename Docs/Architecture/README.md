@@ -1,8 +1,13 @@
 # Architecture Atlas
 
-Run `bin/macflare architecture` after moving declarations.
-The call index is a lexical guide. Overloads, closures, and dynamic dispatch require source review.
-The endpoint index covers literal ProductSource entries. Check live permission handling in the client.
+Run `bin/macflare architecture` to refresh this page and generate local tables in `.build/architecture/`.
+Run `bin/macflare architecture --check` to regenerate and validate the tables without editing this page.
+CI checks that this page is current and the tables stay out of Git.
+
+- `declarations.tsv` lists Swift declarations with their source files and line numbers.
+- `calls.tsv` lists possible calls by name. Verify overloads, closures, and dynamic dispatch in the source.
+- `view-coverage.tsv` reports whether each view’s file contains a `#Preview` marker. A marker may belong to another view.
+- `endpoints.tsv` maps literal `ProductSource` paths to declared read permissions. Check live permission handling in the client.
 
 ~~~mermaid
 flowchart LR
@@ -13,11 +18,6 @@ flowchart LR
   Model --> Network
   Model --> Security
 ~~~
-
-- [Declarations](declarations.tsv)
-- [Calls](calls.tsv)
-- [View Coverage](view-coverage.tsv)
-- [Endpoints](endpoints.tsv)
 
 ## Accounts
 

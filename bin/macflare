@@ -88,7 +88,7 @@ def test(suite):
     if suite == "full":
         run(sys.executable, "-B", "script/performance.py", env["MACFLARE_REPORT_DIR"])
         run(sys.executable, "-B", "script/check-localization.py", "--build", PACKAGE / ".build")
-        for script in ("test-public-content", "test-pre-commit", "test-quality-tools"):
+        for script in ("test-public-content", "test-pre-commit", "test-quality-tools", "test-atlas"):
             run(sys.executable, "-B", f"script/{script}.py")
         run(sys.executable, "-B", "script/atlas.py", "--check")
 

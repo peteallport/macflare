@@ -37,6 +37,17 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Generate and validate architecture tables
+        run: |
+          set -euo pipefail
+          tracked=$(git ls-files -- 'Docs/Architecture/*.tsv' '.build/architecture/*.tsv')
+          if [[ -n "$tracked" ]]; then
+            echo "::error::Remove generated architecture tables from Git."
+            exit 1
+          fi
+          bin/macflare architecture --check
+          python3 -B script/test-atlas.py
+
       - name: Verify toolchain and tracked dependency resolution
         run: |
           set -euo pipefail
@@ -91,13 +102,12 @@ jobs:
       - name: Validate full committed snapshot
         run: .githooks/pre-commit --all
 
-      - name: Check architecture and package behavior
+      - name: Check package behavior
         env:
           MACFLARE_FULL_COVERAGE: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && '1' || '0' }}
           MACFLARE_REPORT_DIR: ${{ runner.temp }}/macflare-visual
           MACFLARE_BASELINE_DIR: ${{ github.workspace }}/VisualReferences
         run: |
-          bin/macflare architecture --check
           mkdir -p "$MACFLARE_REPORT_DIR"
           export MACFLARE_CATALOG_CAPTURE_DIR="$MACFLARE_REPORT_DIR"
           swift test --package-path Packages/MacflareKit --disable-automatic-resolution --disable-dependency-cache
