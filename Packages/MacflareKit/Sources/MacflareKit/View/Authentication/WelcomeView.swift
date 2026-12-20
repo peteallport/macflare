@@ -29,11 +29,20 @@ struct SignInPermissions: View {
 
     var body: some View {
         Menu {
+            Button("Full Access") { auth.signInAccess = .full }
+            Button("Read Only") { auth.signInAccess = CloudflareWriteAccess() }
+            Divider()
             Toggle("Manage Tunnels", isOn: $auth.signInAccess.tunnels)
             Toggle("Manage DNS", isOn: $auth.signInAccess.dns)
             Toggle("Manage Tags", isOn: $auth.signInAccess.tags)
         } label: {
-            Label("Write Access", systemImage: auth.signInAccess.scopes.isEmpty ? "key" : "key.fill")
+            if auth.signInAccess == .full {
+                Label("Full Access", systemImage: "key.fill")
+            } else if auth.signInAccess.scopes.isEmpty {
+                Label("Read Only", systemImage: "key")
+            } else {
+                Label("Custom Access", systemImage: "key.fill")
+            }
         }
         .fixedSize()
         .disabled(!auth.hasRegistration || auth.state.isAuthenticating)

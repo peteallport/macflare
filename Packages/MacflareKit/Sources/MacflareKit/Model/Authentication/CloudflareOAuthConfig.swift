@@ -9,8 +9,10 @@
 
 import Foundation
 
-/// Select writes explicitly. A read-only registration must still be able to sign in.
+/// Keep individual operations narrow. Only sign-in and an explicit full upgrade select every feature.
 struct CloudflareWriteAccess: Equatable {
+    static let full = Self(tunnels: true, dns: true, tags: true)
+
     var tunnels = false
     var dns = false
     var tags = false
@@ -24,6 +26,22 @@ struct CloudflareWriteAccess: Equatable {
     }
 }
 
+enum CloudflareAccessRequest {
+    case full
+    case inventory
+    case tags
+    case tunnels(Set<String>)
+
+    func scopes(registered: Set<String>) -> Set<String> {
+        switch self {
+        case .full: registered.union(CloudflareWriteAccess.full.scopes)
+        case .inventory: registered
+        case .tags: CloudflareWriteAccess(tags: true).scopes
+        case let .tunnels(scopes): scopes.intersection(CloudflareWriteAccess(tunnels: true, dns: true).scopes)
+        }
+    }
+}
+
 /// Runtime configuration for the Cloudflare PKCE flow.
 struct CloudflareOAuthConfig: Sendable {
     let clientID: String
@@ -34,8 +52,9 @@ struct CloudflareOAuthConfig: Sendable {
     var redirectURI = "http://127.0.0.1:8976/oauth/callback"
 
     /// Self-managed clients use dot-delimited scopes; Wrangler's legacy colon scopes
-    /// are not accepted. Request only account listing and refresh-token access.
-    var scopes = ["account-settings.read", "offline_access"]
+    /// are not accepted. Add registered reads and selected writes to this baseline.
+    static let baseScopes = ["account-settings.read", "offline_access"]
+    var scopes = Self.baseScopes
 
     var isConfigured: Bool { !clientID.isEmpty && !clientID.hasPrefix("$(") }
 

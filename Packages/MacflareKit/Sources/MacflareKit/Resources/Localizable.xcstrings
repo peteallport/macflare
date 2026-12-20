@@ -1104,6 +1104,16 @@
         }
       }
     },
+    "Custom Access": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Custom Access"
+          }
+        }
+      }
+    },
     "DNS Read": {
       "localizations": {
         "en": {
@@ -1590,6 +1600,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Focus"
+          }
+        }
+      }
+    },
+    "Full Access": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Full Access"
           }
         }
       }
@@ -2526,6 +2546,16 @@
         }
       }
     },
+    "Read Only": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Read Only"
+          }
+        }
+      }
+    },
     "Recent API Requests": {
       "localizations": {
         "en": {
@@ -2752,6 +2782,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Reports include the status and activity shown here. Nothing is sent automatically."
+          }
+        }
+      }
+    },
+    "Request Full Access": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Request Full Access"
           }
         }
       }
@@ -4072,16 +4112,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Worktree: %@"
-          }
-        }
-      }
-    },
-    "Write Access": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Write Access"
           }
         }
       }
