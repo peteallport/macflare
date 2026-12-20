@@ -7,9 +7,6 @@
 
 import AppKit
 import SwiftUI
-#if DEBUG
-import Inject
-#endif
 
 @MainActor
 struct VisualEffectView: NSViewRepresentable {
@@ -54,9 +51,6 @@ struct WelcomeView: View {
     var exploreDemo: () -> Void = {}
     var retryRegistration: (() -> Void)?
 
-#if DEBUG
-    @Inject.ObserveInjection var inject
-#endif
     @Environment(CloudflareAuthManager.self) private var authManager
 
     var body: some View {
@@ -158,11 +152,6 @@ struct WelcomeView: View {
         .workspaceMaterial()
         .frame(maxWidth: .infinity,
                maxHeight: .infinity)
-
-#if DEBUG
-        .enableInjection()
-#endif
-
     }
 }
 

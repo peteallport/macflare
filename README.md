@@ -25,10 +25,10 @@ This builds Debug without installing it. With [development signing](CONTRIBUTING
 
 - Swift 6 language mode and complete strict concurrency checking for the app and tests.
 - The updated Default app icon uses native Icon Composer artwork and Xcode-generated compatibility images for older supported macOS releases. See [app icon maintenance](CONTRIBUTING.md#app-icon).
-- Swift Package Manager with a tracked [`Package.resolved`](macflare.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved); Inject 1.5.2 is the sole Swift package dependency and its integration is Debug-only.
+- The app uses the local [MacflareKit](Packages/MacflareKit/Package.swift) package. App builds and tests require no third-party Swift packages.
 - In-memory SwiftData unit tests, a welcome-screen UI test, and regression tests for staged signing, SwiftFormat, and SwiftLint validation.
 - The [macOS workflow](.github/workflows/macos.yml) runs Debug tests, a universal Release build, and Periphery. [Public-content checks](.github/workflows/quality.yml) and [CodeQL](.github/workflows/codeql.yml) run on pull requests and `main`.
-- App Sandbox with incoming/outgoing network access and read/write access to user-selected files. Existing CloudKit and push notification entitlements are retained, but their application features are not implemented. Hot reload permissions are limited to Debug.
+- App Sandbox with incoming/outgoing network access and read/write access to user-selected files. Existing CloudKit and push notification entitlements are retained, but their application features are not implemented. Only the separate Swapify fixture runs with hot reload enabled.
 
 Use short-lived feature branches and pull requests into `main`; there is no separate integration branch. See [quality and public-content policy](CONTRIBUTING.md#quality-and-public-content-policy).
 

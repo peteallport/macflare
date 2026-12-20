@@ -14,15 +14,6 @@ PACKAGE = ROOT / "Packages/MacflareKit"
 os.chdir(ROOT)
 
 
-def package_cache():
-    # Keep the two Xcode projects on one job-owned checkout without consulting the
-    # machine cache. SwiftPM can fall back after an incomplete clone that Xcode rejects.
-    if os.environ.get("GITHUB_ACTIONS") != "true":
-        return []
-    return ["-disablePackageRepositoryCache", "-clonedSourcePackagesDirPath",
-            str(Path(os.environ["RUNNER_TEMP"]) / "macflare-source-packages")]
-
-
 def run(*cmd, **kw):
     subprocess.run(cmd, check=True, **kw)
 
@@ -74,16 +65,13 @@ def test(suite):
         env.setdefault("MACFLARE_REPORT_DIR", str(ROOT / "build" / "VisualReports"))
         env.setdefault("MACFLARE_CATALOG_CAPTURE_DIR", env["MACFLARE_REPORT_DIR"])
         Path(env["MACFLARE_REPORT_DIR"]).mkdir(parents=True, exist_ok=True)
-    dependencies = ["--disable-dependency-cache"] if env.get("GITHUB_ACTIONS") == "true" else []
-    run("swift", "test", "--package-path", PACKAGE, "--disable-automatic-resolution", *dependencies, env=env)
+    run("swift", "test", "--package-path", PACKAGE, env=env)
     with tempfile.TemporaryDirectory(prefix="macflare-") as scratch:
         entitlements = Path(scratch) / "Debug.entitlements"
         run(sys.executable, "script/prepare_ad_hoc_entitlements.py", "Debug", entitlements)
         run("xcodebuild", "test", "-project", "macflare.xcodeproj", "-scheme", "Macflare Community",
             "-configuration", "Debug", "-destination", "platform=macOS", "-only-testing:macflareTests",
-            "-parallel-testing-enabled", "NO", "-disableAutomaticPackageResolution",
-            "-onlyUsePackageVersionsFromResolvedFile", "-derivedDataPath", ROOT / "build/CI",
-            *package_cache(),
+            "-parallel-testing-enabled", "NO", "-derivedDataPath", ROOT / "build/CI",
             "CODE_SIGN_IDENTITY=-", "DEVELOPMENT_TEAM=", f"MACFLARE_CODE_SIGN_ENTITLEMENTS={entitlements}")
     if suite == "full":
         run(sys.executable, "-B", "script/performance.py", env["MACFLARE_REPORT_DIR"])

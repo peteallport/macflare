@@ -15,8 +15,7 @@ test -s "$project/project.pbxproj"
 test ! -e "$project/project.xcproj"
 case "${1:-}" in
     periphery)
-        periphery scan --config .periphery.yml --clean-build -- CODE_SIGNING_ALLOWED=NO \
-            -disableAutomaticPackageResolution -onlyUsePackageVersionsFromResolvedFile
+        periphery scan --config .periphery.yml --clean-build -- CODE_SIGNING_ALLOWED=NO
         ;;
     codeql)
         mkdir "$RUNNER_TEMP/codeql-project"

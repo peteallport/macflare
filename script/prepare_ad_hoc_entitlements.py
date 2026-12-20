@@ -12,10 +12,7 @@ import tempfile
 
 
 REPOSITORY = Path(__file__).resolve().parents[1]
-SOURCES = {
-    'Debug': REPOSITORY / 'macflare/macflare-Debug.entitlements',
-    'Release': REPOSITORY / 'macflare/macflare.entitlements',
-}
+SOURCE = REPOSITORY / 'macflare/macflare.entitlements'
 RESTRICTED_KEYS = {
     'aps-environment',
     'com.apple.developer.aps-environment',
@@ -25,13 +22,12 @@ RESTRICTED_KEYS = {
 }
 
 
-def prepare(configuration, destination):
+def prepare(destination):
     output = Path(destination).resolve()
-    for source in SOURCES.values():
-        if output == source.resolve() or (output.exists() and output.samefile(source)):
-            raise ValueError('output must not overwrite either canonical entitlement file')
+    if output == SOURCE.resolve() or (output.exists() and output.samefile(SOURCE)):
+        raise ValueError('output must not overwrite the canonical entitlement file')
 
-    with SOURCES[configuration].open('rb') as source:
+    with SOURCE.open('rb') as source:
         entitlements = plistlib.load(source)
     if not isinstance(entitlements, dict):
         raise ValueError('the canonical entitlement file must contain a dictionary')
@@ -51,11 +47,11 @@ def prepare(configuration, destination):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument('configuration', choices=SOURCES)
+    parser.add_argument('configuration', choices=('Debug', 'Release'))
     parser.add_argument('output_file', metavar='OUTPUT_FILE')
     arguments = parser.parse_args()
     try:
-        output = prepare(arguments.configuration, arguments.output_file)
+        output = prepare(arguments.output_file)
     except (OSError, ValueError, RuntimeError, plistlib.InvalidFileException) as error:
         parser.exit(1, f'Cannot prepare ad-hoc entitlements: {error}\n')
     print(f'Generated {arguments.configuration} ad-hoc entitlements: {output}')
