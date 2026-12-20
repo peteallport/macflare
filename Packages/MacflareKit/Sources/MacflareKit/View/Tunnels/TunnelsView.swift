@@ -133,7 +133,7 @@ struct TunnelsWorkspace: View {
         Menu("Partial Coverage") {
             Text("Grant Access")
             Button("Choose Configuration Folder", action: chooseFolder)
-            if controller.account != nil {
+            if controller.needsTunnelAccess {
                 Button("Update Cloudflare Access", action: controller.updateAccess)
             }
         }
@@ -268,9 +268,9 @@ struct TunnelsWorkspace: View {
                         }
                     } else if row.files.isEmpty, row.named?.remote == true, row.savedName == nil,
                               let auth = controller.auth, let account = controller.account,
-                              !CloudflareWriteAccess(tunnels: true).scopes.isSubset(of: auth.grantedScopes ?? []) {
+                              !CloudflareWriteAccess(tunnels: true).scopes.isSubset(of: auth.effectiveScopes) {
                         Button("Update Access") {
-                            Task { await auth.updateAccess(account: account.id, tunnelScopes: CloudflareWriteAccess(tunnels: true).scopes) }
+                            Task { await auth.updateAccess(account: account.id, request: .tunnels(CloudflareWriteAccess(tunnels: true).scopes)) }
                         }
                         .disabled(auth.updatingAccess)
                     } else {

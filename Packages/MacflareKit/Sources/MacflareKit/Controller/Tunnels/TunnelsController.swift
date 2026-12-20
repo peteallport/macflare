@@ -9,7 +9,7 @@ extension CloudflareAuthManager {
     func tunnelAPI(_ account: String, requiring scopes: Set<String>) async throws -> TunnelAPI {
         _ = try await validAccessToken()
         guard state.isSignedIn, accounts.contains(where: { $0.id == account }),
-              scopes.isSubset(of: grantedScopes ?? []) else {
+              scopes.isSubset(of: effectiveScopes) else {
             throw TunnelProblem("Choose Update Access to grant the missing Cloudflare permissions.")
         }
         return TunnelAPI(client: makeAPIClient(), account: account)
@@ -38,6 +38,7 @@ final class TunnelsController {
     private var extraPorts = Set<Int>()
     private var partial = false
     private var accountPartial = false
+    private var accountDenied = false
     private(set) var busy = false
     private(set) var revision = UUID()
     var browser = TunnelBrowserState()
@@ -58,6 +59,9 @@ final class TunnelsController {
     var isDemo: Bool { auth == nil }
     var available: Bool { !isDemo && ConnectorRunner.shared.available }
     var partialCoverage: Bool { partial || accountPartial }
+    var needsTunnelAccess: Bool {
+        accountDenied && auth?.effectiveScopes.contains("argotunnel.read") == false
+    }
     var api: TunnelAPI? {
         guard let auth, let account else { return nil }
         return TunnelAPI(client: auth.makeAPIClient(), account: account.id)
@@ -84,7 +88,7 @@ final class TunnelsController {
 
     func updateAccess() {
         guard let account, let auth else { return }
-        run { await auth.updateAccess(account: account.id, tunnelScopes: ["argotunnel.read"]) }
+        run { await auth.updateAccess(account: account.id, request: .tunnels(["argotunnel.read"])) }
     }
 
     func start(_ row: TunnelRow, file: TunnelFile?) {
@@ -136,6 +140,7 @@ final class TunnelsController {
         saved = runner.savedNames
         sessions = runner.sessions
         accountPartial = false
+        accountDenied = false
         if let api {
             do {
                 let incoming = try await api.tunnels()
@@ -145,6 +150,7 @@ final class TunnelsController {
             } catch {
                 guard request == revision, !Task.isCancelled else { return }
                 accountPartial = true
+                accountDenied = error as? CloudflareAPIError == .forbidden
                 message = Self.accountFailure
             }
         }

@@ -73,6 +73,19 @@ struct AuthToken: Codable, Hashable, Sendable {
         try container.encodeIfPresent(expiresAt, forKey: .expiresAt)
     }
 
+    var grantedScopes: Set<String>? {
+        scope.map { Set($0.split(whereSeparator: \.isWhitespace).map(String.init)) }
+    }
+
+    /// These Cloudflare listing endpoints explicitly accept either permission.
+    /// Keep the original scope string intact for storage and subsequent consent.
+    var effectiveScopes: Set<String> {
+        var result = grantedScopes ?? []
+        if result.contains("argotunnel.write") { result.insert("argotunnel.read") }
+        if result.contains("dns.write") { result.insert("dns.read") }
+        return result
+    }
+
     /// Whether the access token is expired (or about to expire within `leeway`).
     func isExpired(now: Date = Date(), leeway: TimeInterval = 60) -> Bool {
         guard !accessToken.isEmpty, let expiresAt else { return true }

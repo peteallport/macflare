@@ -385,7 +385,7 @@ private struct CoverageView: View {
         VStack(alignment: .leading, spacing: 8) {
             let issues = snapshot?.issues ?? []
             let requested = access?.requestedScopes ?? []
-            let granted = access?.grantedScopes
+            let granted = access?.grantedScopes == nil ? nil : access?.effectiveScopes
             let groups = Dictionary(grouping: issues) {
                 CoverageSection.classify($0, requested: requested, granted: granted)
             }
@@ -395,7 +395,7 @@ private struct CoverageView: View {
                 if groups[.missing] != nil, let access {
                     Button("Update Access", systemImage: "key") {
                         dismiss()
-                        Task { await access.updateAccess(account: account) }
+                        Task { await access.updateAccess(account: account, request: .inventory) }
                     }
                     .labelStyle(.titleAndIcon)
                     .disabled(access.updatingAccess || access.isLoadingAccounts)

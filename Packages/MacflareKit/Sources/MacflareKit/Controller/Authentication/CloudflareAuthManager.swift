@@ -29,11 +29,15 @@ final class CloudflareAuthManager {
     @ObservationIgnored private let configuration: CloudflareOAuthConfig
     @ObservationIgnored private let now: @MainActor () -> Date
     @ObservationIgnored private var token: AuthToken? {
-        didSet { grantedScopes = token?.scope.map { Set($0.split(whereSeparator: \.isWhitespace).map(String.init)) } }
+        didSet {
+            grantedScopes = token?.grantedScopes
+            effectiveScopes = token?.effectiveScopes ?? []
+        }
     }
     private(set) var grantedScopes: Set<String>?
+    private(set) var effectiveScopes = Set<String>()
     var grantedReadCount: Int? { grantedScopes.map(Self.readCount) }
-    var signInAccess = CloudflareWriteAccess()
+    var signInAccess = CloudflareWriteAccess.full
     @ObservationIgnored private var generation = 0
     @ObservationIgnored private var refreshTask: Task<AuthToken, Error>?
     @ObservationIgnored private var refreshID: UUID?
@@ -145,10 +149,19 @@ final class CloudflareAuthManager {
 
     var canWriteTags: Bool { grantedScopes?.contains("tag.write") == true }
 
-    private func authorize(_ expectedGeneration: Int, additional: Set<String>) async throws -> AuthToken {
+    var needsFullAccess: Bool { !missingScopes(for: .full).isEmpty }
+
+    private func missingScopes(for request: CloudflareAccessRequest) -> Set<String> {
+        request.scopes(registered: requestedScopes)
+            .subtracting(CloudflareOAuthConfig.baseScopes)
+            .subtracting(effectiveScopes)
+    }
+
+    private func authorize(_ expectedGeneration: Int, requesting permissions: Set<String>) async throws -> AuthToken {
         let pkce = PKCE()
         let expectedState = PKCE.makeState()
-        let scopes = configuration.scopes + additional.subtracting(configuration.scopes).sorted()
+        let baseline = CloudflareOAuthConfig.baseScopes
+        let scopes = baseline + permissions.subtracting(baseline).sorted()
         let authURL = makeAuthorizationURL(pkce: pkce, state: expectedState, scopes: scopes)
         let callback = try await authorizer.authorize(
             url: authURL,
@@ -166,30 +179,31 @@ final class CloudflareAuthManager {
 
     /// Keep the working session until the replacement has been authorized,
     /// checked against the selected account, and saved successfully.
-    func updateAccess(account: String, tagWrite: Bool = false, tunnelScopes: Set<String> = []) async {
+    func updateAccess(account: String, request: CloudflareAccessRequest) async {
         guard state.isSignedIn, !updatingAccess, !isLoadingAccounts else { return }
+        let missing = missingScopes(for: request)
+        guard !missing.isEmpty else { return }
+
+        // A feature update must not request unrelated permissions declined at sign-in.
+        let supported = CloudflareAccessRequest.full.scopes(registered: requestedScopes)
+        let retained = supported.intersection(grantedScopes ?? []).subtracting(CloudflareOAuthConfig.baseScopes)
+        let existing = grantedScopes == nil ? requestedScopes : retained
         updatingAccess = true
         defer { updatingAccess = false }
         let expected = generation
         do {
-            let wantsTags = tagWrite || canWriteTags
-            let allowed = CloudflareWriteAccess(tunnels: true, dns: true).scopes
-            var additional = allowed.intersection((grantedScopes ?? []).union(tunnelScopes))
-            if wantsTags { additional.formUnion(CloudflareWriteAccess(tags: true).scopes) }
-            let replacement = try await authorize(expected, additional: additional)
+            let replacement = try await authorize(expected, requesting: existing.union(missing))
             try checkGeneration(expected)
-            if wantsTags, replacement.scope?.split(separator: " ").contains("tag.write") != true {
-                accountError = "Cloudflare did not grant Tag Write. Check the OAuth client and account permissions."
+            let received = replacement.effectiveScopes
+            let sufficient = switch request {
+            case .full, .inventory: !missing.isDisjoint(with: received)
+            case .tags, .tunnels: missing.isSubset(of: received)
+            }
+            guard retained.isSubset(of: received), sufficient else {
+                accountError = "Cloudflare did not grant the requested access. Your previous session is still active."
                 return
             }
-            let received = Set((replacement.scope ?? "").split(separator: " ").map(String.init))
-            guard additional.isSubset(of: received) else {
-                accountError = "Cloudflare did not grant the requested permissions. Check the client registration."
-                return
-            }
-            let client = CloudflareAPIClient(tokenProvider: { replacement.accessToken },
-                                             session: urlSession, baseURL: configuration.apiBaseURL, requestHistory: requestHistory)
-            let available = try await client.loadAccounts()
+            let available = try await verifyAccounts(for: replacement, generation: expected)
             try checkGeneration(expected)
             guard available.contains(where: { $0.id == account }) else {
                 accountError = "The selected account isn’t available with this authorization."
@@ -209,6 +223,18 @@ final class CloudflareAuthManager {
         }
     }
 
+    private func verifyAccounts(for replacement: AuthToken, generation: Int) async throws -> [CloudflareAccount] {
+        let client = CloudflareAPIClient(tokenProvider: { replacement.accessToken },
+                                         session: urlSession, baseURL: configuration.apiBaseURL, requestHistory: requestHistory)
+        do {
+            return try await client.loadAccounts()
+        } catch let error as URLError where error.code == .networkConnectionLost {
+            // Only retry the read. Authorization codes are single-use.
+            try checkGeneration(generation)
+            return try await client.loadAccounts()
+        }
+    }
+
     func signIn() async {
         guard !state.isAuthenticating, !state.isSignedIn else { return }
         guard configuration.isConfigured else {
@@ -224,7 +250,7 @@ final class CloudflareAuthManager {
         sessionNotice = nil
         shouldRetryRestore = false
         do {
-            let newToken = try await authorize(expectedGeneration, additional: signInAccess.scopes)
+            let newToken = try await authorize(expectedGeneration, requesting: requestedScopes.union(signInAccess.scopes))
             try checkGeneration(expectedGeneration)
             try keychain?.save(newToken)
             if keychain == nil {
@@ -247,7 +273,7 @@ final class CloudflareAuthManager {
     /// Failed deletion/revocation stays visible without restoring local access.
     func signOut() async {
         let refreshToken = token?.refreshToken
-        signInAccess = CloudflareWriteAccess()
+        signInAccess = CloudflareWriteAccess.full
         beginNewGeneration()
         let expectedGeneration = generation
         token = nil
@@ -487,7 +513,11 @@ final class CloudflareAuthManager {
 
     private func postToken(parameters: [String: String]) async throws -> AuthToken {
         let request = formRequest(url: configuration.tokenEndpoint, parameters: parameters)
-        let (data, response) = try await urlSession.data(for: request)
+        // Start with a fresh connection after consent or a long idle period. Never
+        // retry a POST that might already have consumed the code or refresh token.
+        let session = URLSession(configuration: urlSession.configuration)
+        defer { session.finishTasksAndInvalidate() }
+        let (data, response) = try await session.data(for: request)
         guard let http = response as? HTTPURLResponse else { throw OAuthError.invalidTokenResponse }
         guard (200 ..< 300).contains(http.statusCode) else {
             struct TokenError: Decodable { let error: String? }

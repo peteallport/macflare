@@ -1,6 +1,6 @@
 # Cloudflare sign-in
 
-Use a [Cloudflare OAuth client](https://developers.cloudflare.com/fundamentals/oauth/create-an-oauth-client/) configured for the authorization code flow with PKCE, refresh tokens, and the loopback callback `http://127.0.0.1:8976/oauth/callback`. Select Account Settings Read.
+Use a [Cloudflare OAuth client](https://developers.cloudflare.com/fundamentals/oauth/create-an-oauth-client/) configured for the authorization code flow with PKCE, refresh tokens, and the loopback callback `http://127.0.0.1:8976/oauth/callback`. Select Account Settings Read. For the default **Full Access** sign-in, register `argotunnel.read`, `argotunnel.write`, `zone.read`, `dns.read`, `dns.write`, `tag.read`, and `tag.write` along with the inventory reads you use. Mark writes optional so users can decline them on the consent screen.
 
 Set `CLOUDFLARE_CLIENT_ID` in a private, unshared Xcode scheme under **Run → Arguments → Environment Variables**. Keep the value out of source files, shared schemes, build settings, and app bundles. The app reads it at launch. An explicit client ID overrides the entire local registration, including its scopes.
 
@@ -26,7 +26,7 @@ Set `CLOUDFLARE_RESOURCE_SCOPES` in the same launch environment to request a spa
 | `access-app.read` | Access applications |
 | `access-service-token.read` | Access service token metadata |
 
-Use [Cloudflare’s OAuth scope catalog](https://developers.cloudflare.com/fundamentals/oauth/create-an-oauth-client/) to check the identifiers in the [inventory read list](../Packages/MacflareKit/Sources/MacflareKit/Model/Resources/Network/InventoryPermissions.swift). Include only reads approved for your client. After updating the runtime file, reopen Macflare and choose **Update Access** in the account menu. Inventory Coverage also offers it when a requested read permission is missing. The existing session stays in place if consent is cancelled. A successful update starts a new scan. Scope suggestions are examples, as the API may also accept other grants. Roles, zone restrictions, plan availability, and endpoints without read-only OAuth access can still limit results.
+Use [Cloudflare’s OAuth scope catalog](https://developers.cloudflare.com/fundamentals/oauth/create-an-oauth-client/) to check the identifiers in the [inventory read list](../Packages/MacflareKit/Sources/MacflareKit/Model/Resources/Network/InventoryPermissions.swift). Include only reads approved for your client. After updating the runtime file, reopen Macflare. **Update Access** in Inventory Coverage requests missing inventory reads while keeping the session’s existing permissions. The existing session stays in place if consent is cancelled. A successful update starts a new scan. Scope suggestions are examples, as the API may also accept other grants. Roles, zone restrictions, plan availability, and endpoints without read-only OAuth access can still limit results.
 
 ## Verification
 
@@ -34,9 +34,9 @@ Use the [offline fixture](../CONTRIBUTING.md) to inspect the workspace without a
 
 ## Write Access
 
-Before signing in, open **Write Access** and select **Manage Tunnels**, **Manage DNS**, or **Manage Tags** as needed. Choose only permissions supported by your OAuth client. Macflare requests the selected permissions and their required reads together at sign-in. Leave the menu unchecked for read-only access.
+**Full Access** is selected by default. Macflare requests the configured reads, the three supported writes, and their required reads together. For a restricted client or a narrower grant, open **Full Access** before signing in. Choose **Read Only** to request just the configured reads, or adjust **Manage Tunnels**, **Manage DNS**, and **Manage Tags** individually.
 
-An existing session keeps the permissions Cloudflare granted. Macflare refreshes that session without opening the browser. If a permission is missing, choose **Update Access** from the affected action. Cancelling keeps the current session and draft. After authorization, review and submit the change separately. If Cloudflare rejects a scope, check the [registered permissions](https://developers.cloudflare.com/fundamentals/oauth/create-an-oauth-client/#select-scopes).
+An existing session keeps the permissions Cloudflare granted. Macflare refreshes that session without opening the browser. Choose **Request Full Access** in the account menu to upgrade an older or restricted session in one step. To add only the permissions needed for a specific action, use **Update Access** at that action. Cancelling keeps the current session and draft. After authorization, review and submit the change separately. If Cloudflare rejects a scope, check the [registered permissions](https://developers.cloudflare.com/fundamentals/oauth/create-an-oauth-client/#select-scopes).
 
 ## Saving Tags
 

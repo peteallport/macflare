@@ -102,7 +102,7 @@ final class TunnelSheetController {
     /// Ask only for writes in the reviewed plan. Looking up aliases does not require DNS Write.
     var missingScopes: Set<String> {
         guard account != nil, !blockedByConnectors else { return [] }
-        let granted = auth.grantedScopes ?? []
+        let granted = auth.effectiveScopes
         if preview { return saveScopes.subtracting(granted) }
         if !loaded { return previewReads.subtracting(granted) }
         return dns && canEditDNS ? previewReads.subtracting(granted) : []
@@ -112,9 +112,9 @@ final class TunnelSheetController {
         let scopes = missingScopes
         guard let account, !scopes.isEmpty else { return }
         await execute {
-            await auth.updateAccess(account: account.id, tunnelScopes: scopes)
+            await auth.updateAccess(account: account.id, request: .tunnels(scopes))
             try Task.checkCancellation()
-            guard scopes.isSubset(of: auth.grantedScopes ?? []) else {
+            guard scopes.isSubset(of: auth.effectiveScopes) else {
                 message = auth.accountError ?? "Access was not updated. Your draft has been kept."
                 return
             }
