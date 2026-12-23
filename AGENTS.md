@@ -2,6 +2,14 @@
 
 Macflare is a native macOS app for browsing Cloudflare resources and managing tags. See [authentication setup](Docs/authentication.md).
 
+## Community Workflow
+
+- Start with the [roadmap](https://github.com/users/peteallport/projects/6) and the current code on `main`. Reuse an existing issue when it covers the work. Prefer one focused pull request per change.
+- Implement reusable behavior, UI, localization, and tests once in MacflareKit. Keep app startup and packaging in the app target. Express differences through available capabilities and test both supported and unavailable states.
+- Keep the app independently buildable from a clean clone. When changing a public API, prefer an additive change and verify existing callers before removing the old interface.
+- Track feature status and release dates on the roadmap. Verify the issue's full scope before marking it ready. Mark work released only after it ships.
+- Treat every branch, commit, issue, pull request, attachment, and CI artifact as public. Review the full diff, history, prose, links, and media before publishing. Use only public references and synthetic examples. Exclude personal paths, account data, credentials, and unpublished project details.
+
 ## Launching Macflare
 
 For UI work on Apple silicon, run `./script/build_and_run.sh`. Keep the fixture-only Swapify watcher running across view edits. Rebuild for model classes, signing, startup, or project changes. Keep live credentials out of previews and retain sandboxing and hardened runtime in Release.
